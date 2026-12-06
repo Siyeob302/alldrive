@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>리얼 드라이브</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#07080a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a premium racing-game cockpit — dark graphite glass, one hot signal red, tight numerals.
+   IDEA: the page behaves like a car's instrument cluster + a showroom turntable.
+   PICTURE: the full-screen live 3D scene; UI floats as glass instruments over it.
+   COLOUR and TYPE: graphite #0b0c0f, glass panels, signal red #ff3b2f, amber #ffb020; Black Han Sans titles, Noto Sans KR body, Rajdhani numerals.
+   LAYOUT: landscape-first; controls hug the bottom corners within thumb reach, instruments along the top. */
+:root{color-scheme:dark;--bg:#0b0c0f;--glass:rgba(14,16,20,.62);--glass2:rgba(22,25,31,.82);--line:rgba(255,255,255,.12);--ink:#f3f4f6;--mute:#a2a9b4;--acc:#ff3b2f;--acc2:#ffb020;--safeL:env(safe-area-inset-left,0px);--safeR:env(safe-area-inset-right,0px);--safeT:env(safe-area-inset-top,0px);--safeB:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 'Noto Sans KR',system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.hidden{display:none!important}
+.glass{background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border-radius:16px}
+.num{font-family:Rajdhani,system-ui,sans-serif;font-weight:700;letter-spacing:.02em}
+.primary{background:linear-gradient(180deg,#ff5a3c,#e0261b);color:#fff;font-weight:900;border-radius:14px;padding:0 22px;min-height:48px;box-shadow:0 8px 24px rgba(255,59,47,.35),inset 0 1px 0 rgba(255,255,255,.3);font-size:16px}
+.primary:active{transform:translateY(1px)}
+.ghost{border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:44px;background:rgba(255,255,255,.05);font-weight:700}
+.icon{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.icon svg{width:22px;height:22px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (pointer:coarse){*{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.glass,.icon,.pill,#minis button,#btnSteer button{background:rgba(16,18,22,.78)}#speedo{background:rgba(10,12,16,.62)}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 60%,#1a1d24,#07080a);z-index:50;transition:opacity .5s}
+#boot .wrap{text-align:center}
+.logo{font-family:'Black Han Sans',sans-serif;font-size:22px;letter-spacing:.04em;line-height:1}
+.logo b{color:var(--acc);font-weight:400}
+#boot .logo{font-size:clamp(40px,8vw,72px)}
+#boot p{color:var(--mute);margin:14px 0 0}
+#boot .bar{width:220px;height:4px;border-radius:4px;background:rgba(255,255,255,.1);margin:18px auto 0;overflow:hidden}
+#boot .bar i{display:block;height:100%;width:30%;background:var(--acc);border-radius:4px;animation:ld 1.1s ease-in-out infinite}
+@keyframes ld{0%{transform:translateX(-100%)}100%{transform:translateX(330%)}}
+</style>
+<div id="boot"><div class="wrap"><div class="logo">REAL<b>DRIVE</b></div><p>엔진 예열 중…</p><div class="bar"><i></i></div></div></div>
+
+<style>
+.screen{position:fixed;inset:0;z-index:10;pointer-events:none}
+.screen>*{pointer-events:auto}
+#garage .topbar{position:absolute;top:calc(10px + var(--safeT));left:calc(12px + var(--safeL));right:calc(12px + var(--safeR));height:44px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+#garage .topbar>*{pointer-events:auto}
+.tb-right{display:flex;gap:8px}
+.gpanel{position:absolute;left:calc(12px + var(--safeL));top:calc(62px + var(--safeT));bottom:calc(78px + var(--safeB));width:min(290px,33vw);padding:14px 16px;overflow:auto;transition:transform .25s,opacity .25s}
+#garage.min .gpanel{transform:translateX(-110%);opacity:0;pointer-events:none}
+.chip{display:inline-block;font-size:12px;font-weight:700;color:var(--acc2);border:1px solid rgba(255,176,32,.4);border-radius:999px;padding:2px 10px}
+.gpanel h1{word-break:keep-all;font-family:'Black Han Sans',sans-serif;font-weight:400;font-size:clamp(24px,3.4vw,36px);line-height:1.05;margin:8px 0 4px;text-wrap:balance}
+.gpanel p{margin:0 0 10px;color:var(--mute);font-size:13px}
+.specs{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 10px;font-size:13px}
+.specs dt{color:var(--mute)}.specs dd{margin:0;text-align:right;font-weight:700}
+.bars{display:grid;gap:6px}
+.bar-row{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+.bar-row span{height:6px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar-row span i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .4s}
+.swatches{position:absolute;right:calc(12px + var(--safeR));top:calc(62px + var(--safeT));display:flex;flex-direction:column;gap:8px;padding:8px}
+.swatches button{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.25);box-shadow:inset 0 -6px 10px rgba(0,0,0,.35),inset 0 4px 6px rgba(255,255,255,.25)}
+.swatches button[aria-pressed=true]{border-color:#fff;transform:scale(1.15)}
+#stage{position:absolute;left:calc(min(290px,33vw) + 26px + var(--safeL));right:calc(64px + var(--safeR));top:calc(58px + var(--safeT));bottom:calc(76px + var(--safeB));pointer-events:none}
+#garage.min #stage{left:calc(12px + var(--safeL))}
+.gbottom{position:absolute;left:calc(12px + var(--safeL));right:calc(12px + var(--safeR));bottom:calc(10px + var(--safeB));display:flex;align-items:center;gap:10px;pointer-events:none}
+.gbottom>*{pointer-events:auto}
+.cats{display:flex;gap:2px;padding:3px;border-radius:12px;flex:none}
+.cats button{min-height:38px;padding:0 10px;border-radius:9px;font-weight:700;font-size:13px;color:var(--mute);white-space:nowrap}
+.cats button[aria-pressed=true]{background:#fff;color:#0b0c0f}
+.pick{flex:1;display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px;border-radius:14px;scrollbar-width:none;touch-action:pan-x}
+.pick::-webkit-scrollbar{display:none}
+.pick button{flex:none;scroll-snap-align:center;display:flex;align-items:center;gap:6px;min-height:46px;padding:0 12px 0 8px;border-radius:11px;background:rgba(255,255,255,.06);border:1px solid transparent;font-weight:700;font-size:13px;white-space:nowrap}
+.pick button svg{width:30px;height:18px;flex:none;opacity:.85}
+.pick button[aria-pressed=true]{border-color:var(--acc);background:rgba(255,59,47,.18)}
+#gGo{flex:none}
+#gBusy{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@media (max-height:460px){.gpanel p{display:none}.gpanel{padding:10px 12px}.specs{font-size:12px;gap:2px 10px}.gpanel h1{font-size:24px}.cats button{padding:0 8px;font-size:12px;min-height:36px}.pick button{min-height:42px}}
+@media (orientation:portrait){
+  .gpanel{top:calc(58px + 36vh + 52px + var(--safeT));bottom:calc(128px + var(--safeB));left:calc(12px + var(--safeL));right:calc(12px + var(--safeR));width:auto}
+  #garage.min .gpanel{transform:translateY(30px)}
+  #stage{left:12px;right:12px;top:calc(56px + var(--safeT));bottom:auto;height:36vh}
+  .swatches{top:calc(58px + 36vh + var(--safeT));left:50%;right:auto;transform:translateX(-50%);flex-direction:row}
+  .gbottom{flex-wrap:wrap}.cats{order:1;width:100%;overflow-x:auto;justify-content:space-between}.pick{order:2;width:calc(100% - 120px)}#gGo{order:3}
+}
+</style>
+<section id="garage" class="screen hidden">
+  <div class="topbar"><div class="logo glass" style="padding:10px 14px">REAL<b>DRIVE</b></div>
+    <div class="tb-right">
+      <button class="icon" id="gHide" aria-label="정보 숨기기/보이기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button class="icon" id="gRev" aria-label="엔진 소리 듣기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10v4h3l5 4V6L7 10z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+      <button class="icon" id="gSet" aria-label="설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div></div>
+  <aside class="gpanel glass" id="gPanel">
+    <span class="chip" id="gCls"></span>
+    <h1 id="gName"></h1>
+    <p id="gDesc"></p>
+    <dl class="specs" id="gSpecs"></dl>
+    <div class="bars" id="gBars"></div>
+  </aside>
+  <div class="swatches glass" id="gPaint" aria-label="색상"></div>
+  <div id="stage"></div>
+  <div id="gBusy" class="hidden"></div>
+  <div class="gbottom">
+    <div class="cats glass" id="gCats" role="group" aria-label="종류"></div>
+    <div class="pick glass" id="gPick" aria-label="차량 선택"></div>
+    <button class="primary" id="gGo">맵 선택</button>
+  </div>
+</section>
+
+<style>
+#mapsel{background:linear-gradient(180deg,rgba(5,6,8,.65),rgba(5,6,8,.88))}
+#mapsel .head{position:absolute;top:calc(12px + var(--safeT));left:calc(16px + var(--safeL));right:calc(16px + var(--safeR));display:flex;align-items:center;gap:12px}
+#mapsel h2{font-family:'Black Han Sans',sans-serif;font-weight:400;font-size:clamp(22px,3.4vw,34px);margin:0;flex:1}
+.cards{position:absolute;left:0;right:0;top:calc(70px + var(--safeT));bottom:calc(84px + var(--safeB));display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px calc(16px + var(--safeR)) 8px calc(16px + var(--safeL));scrollbar-width:none;touch-action:pan-x}
+.cards::-webkit-scrollbar{display:none}
+.card{flex:0 0 min(300px,62vw);scroll-snap-align:center;display:flex;flex-direction:column;text-align:left;border-radius:18px;overflow:hidden;background:var(--glass2);border:2px solid var(--line);padding:0;transition:border-color .2s,transform .2s}
+.card[aria-pressed=true]{border-color:var(--acc);transform:translateY(-3px);box-shadow:0 14px 30px rgba(255,59,47,.25)}
+.card svg{width:100%;flex:0 1 auto;aspect-ratio:300/165;min-height:0;display:block}
+.cards{align-items:center}.card{max-height:100%}
+.card .ct{padding:10px 14px 12px}
+.card b{font-size:17px;display:block}
+.card small{color:var(--mute);font-size:12px;display:block;margin-top:2px;line-height:1.35}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tags i{font-style:normal;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:#d7dbe0}
+#mapsel .foot{position:absolute;left:calc(16px + var(--safeL));right:calc(16px + var(--safeR));bottom:calc(14px + var(--safeB));display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;padding:4px;gap:4px;border-radius:14px}
+.seg button{min-height:40px;padding:0 14px;border-radius:10px;font-weight:700;color:var(--mute)}
+.seg button[aria-pressed=true]{background:#fff;color:#0b0c0f}
+#msGo{margin-left:auto;min-width:140px}
+</style>
+<section id="mapsel" class="screen hidden">
+  <div class="head"><button class="icon" id="msBack" aria-label="뒤로"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button><h2>어디를 달릴까요?</h2></div>
+  <div class="cards" id="cards"></div>
+  <div class="foot"><div class="seg glass" id="todSeg" role="group" aria-label="시간대"><button data-tod="day">낮</button><button data-tod="sunset">노을</button><button data-tod="night">밤</button></div><button class="primary" id="msGo">출발</button></div>
+</section>
+
+<style>
+#loading{display:grid;place-items:center;background:rgba(5,6,8,.85);pointer-events:auto;z-index:40}
+#loading .ld{text-align:center;width:min(360px,80vw)}
+#loading .bar{height:6px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:14px}
+#loading .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .25s}
+#loading p{margin:10px 0 0;color:var(--mute);font-size:13px}
+</style>
+<section id="loading" class="screen hidden"><div class="ld"><div class="logo">REAL<b>DRIVE</b></div><div class="bar"><i id="ldBar"></i></div><p id="ldText">준비 중…</p></div></section>
+
+<style>
+#hud{position:fixed;inset:0;z-index:12;pointer-events:none}
+#hud .tl,#hud .tr{position:absolute;top:calc(10px + var(--safeT));display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
+#hud .tl{left:calc(12px + var(--safeL))}
+#hud .tr{right:calc(12px + var(--safeR))}
+#hud .tr .seg button{min-height:32px;padding:0 10px;font-size:13px}
+#hud .icon{width:38px;height:38px}#hud .icon svg{width:19px;height:19px}
+.pill{height:38px;border-radius:11px;padding:0 10px;display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.pill svg{width:20px;height:20px}
+#dmg{width:34px;height:50px;padding:3px;border-radius:10px}
+#dmg svg{width:100%;height:100%}
+#hud .tc{position:absolute;top:calc(4px + var(--safeT));left:50%;transform:translateX(-50%);text-align:center}
+#speedo{width:clamp(150px,18vw,210px);height:auto;aspect-ratio:300/170;display:block;border-radius:0 0 22px 22px;background:radial-gradient(ellipse at 50% 100%,rgba(10,12,16,.75),rgba(10,12,16,.45));border:1px solid var(--line);border-top:0;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#lap{margin-top:4px;display:inline-flex;gap:8px;padding:3px 10px;border-radius:9px;font-size:13px}
+#lap span{color:var(--mute);font-family:'Noto Sans KR';font-weight:500;font-size:11px;margin-right:4px}
+#steerZone{position:absolute;left:calc(14px + var(--safeL));bottom:calc(12px + var(--safeB));width:clamp(104px,28vh,140px);aspect-ratio:1;pointer-events:auto;touch-action:none}
+#wheelUI{width:100%;height:100%;will-change:transform}
+#joyUI{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.08),rgba(255,255,255,.03) 60%,rgba(0,0,0,.25));border:2px solid rgba(255,255,255,.2)}
+#joyUI i{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21% 0 0 -21%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#5a5f68,#1d2026);border:2px solid rgba(255,255,255,.35);box-shadow:0 6px 14px rgba(0,0,0,.5)}
+#wheelUI svg{width:100%;height:100%;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
+#btnSteer{position:absolute;left:calc(14px + var(--safeL));bottom:calc(16px + var(--safeB));display:flex;gap:12px;pointer-events:auto}
+#btnSteer button{width:clamp(60px,17vh,80px);height:clamp(60px,17vh,80px);border-radius:20px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:grid;place-items:center;touch-action:none}
+#btnSteer button svg{width:44%;height:44%}
+#btnSteer button.on{background:rgba(255,255,255,.22)}
+#pedals{position:absolute;right:calc(16px + var(--safeR));bottom:calc(14px + var(--safeB));display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:10px;align-items:end;pointer-events:auto}
+.pedal{touch-action:none;position:relative;display:grid;place-items:center;border-radius:16px;transition:transform .06s}
+.pedal svg{width:100%;height:100%;display:block;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
+.pedal span{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-weight:900;font-size:12px;letter-spacing:.06em;color:#fff;text-shadow:0 1px 3px #000}
+.pedal.on{transform:scale(.94) translateY(3px)}
+#gas{width:clamp(58px,16vh,76px);height:clamp(100px,30vh,132px);grid-row:1/3;grid-column:2}
+#brake{width:clamp(76px,21vh,96px);height:clamp(76px,21vh,96px);grid-column:1;grid-row:2}
+#minis{grid-column:1;grid-row:1;display:flex;gap:8px;justify-content:flex-end}
+#minis button{width:42px;height:38px;border-radius:12px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:grid;place-items:center;font-weight:900;touch-action:none}
+#minis button.on{background:rgba(255,176,32,.35)}
+#minis svg{width:22px;height:22px}
+#toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-family:'Black Han Sans';font-size:clamp(26px,5vw,48px);text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0;transition:opacity .3s}
+#toast.show{opacity:1}
+#fps{position:absolute;left:50%;bottom:calc(6px + var(--safeB));transform:translateX(-50%);font-size:12px;color:var(--mute)}
+#gearR{position:absolute;right:calc(18px + var(--safeR));bottom:calc(196px + var(--safeB));font-size:12px;color:var(--mute)}
+</style>
+<section id="hud" class="hidden">
+  <div class="tl">
+    <button class="icon" id="hMenu" aria-label="메뉴"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="pill" id="hReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg>다시하기</button>
+    <div id="dmg" class="glass" aria-label="차량 손상"><svg viewBox="0 0 40 64"><rect x="6" y="3" width="28" height="58" rx="11" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)"/><path id="dF" d="M9 6h22v12H9z" rx="4" fill="#3ddc84"/><path id="dL" d="M8 20h6v24H8z" fill="#3ddc84"/><path id="dR" d="M26 20h6v24h-6z" fill="#3ddc84"/><path id="dB" d="M9 46h22v12H9z" fill="#3ddc84"/><rect x="15" y="22" width="10" height="20" rx="3" fill="rgba(160,210,255,.35)"/></svg></div>
+  </div>
+  <div class="tc"><canvas id="speedo" width="600" height="340"></canvas><div id="lap" class="glass num hidden"></div></div>
+  <div class="tr">
+    <div class="seg glass" id="camSeg" role="group" aria-label="시점"><button data-cam="first">1인칭</button><button data-cam="third">3인칭</button></div>
+    <button class="icon" id="hSet" aria-label="설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+  <div id="steerZone" aria-label="핸들"><div id="joyUI" class="hidden"><i></i></div><div id="wheelUI"><svg viewBox="0 0 200 200">
+    <defs><radialGradient id="wg" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#3a3d44"/><stop offset="1" stop-color="#121418"/></radialGradient><linearGradient id="wr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43464d"/><stop offset=".5" stop-color="#1b1d22"/><stop offset="1" stop-color="#2c2f35"/></linearGradient></defs>
+    <circle cx="100" cy="100" r="88" fill="none" stroke="url(#wr)" stroke-width="20"/>
+    <circle cx="100" cy="100" r="88" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
+    <g stroke="rgba(255,255,255,.08)" stroke-width="2"></g>
+    <path d="M100 100 L18 108 M100 100 L182 108 M100 100 L100 186" stroke="#22252b" stroke-width="22" stroke-linecap="round"/>
+    <circle cx="100" cy="100" r="34" fill="url(#wg)" stroke="rgba(255,255,255,.18)"/>
+    <text x="100" y="107" text-anchor="middle" font-family="Rajdhani" font-weight="700" font-size="20" fill="#e8e8e8">RD</text>
+    <rect x="94" y="6" width="12" height="16" rx="3" fill="#ff3b2f"/>
+  </svg></div></div>
+  <div id="btnSteer" class="hidden"><button id="sl" aria-label="왼쪽"><svg viewBox="0 0 24 24" fill="#fff"><path d="M15 4L6 12l9 8z"/></svg></button><button id="sr" aria-label="오른쪽"><svg viewBox="0 0 24 24" fill="#fff"><path d="M9 4l9 8-9 8z"/></svg></button></div>
+  <div id="pedals">
+    <div id="minis"><button id="hbBtn" aria-label="사이드 브레이크">P</button><button id="hornBtn" aria-label="경적"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 10v4h3l5 4V6L7 10z" fill="#fff"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button></div>
+    <div class="pedal" id="brake"><svg viewBox="0 0 120 120"><defs><linearGradient id="pb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a5f68"/><stop offset="1" stop-color="#22252b"/></linearGradient></defs><rect x="6" y="6" width="108" height="108" rx="22" fill="url(#pb)" stroke="rgba(255,255,255,.25)" stroke-width="2"/><g fill="#15171b"><rect x="20" y="22" width="80" height="9" rx="4"/><rect x="20" y="40" width="80" height="9" rx="4"/><rect x="20" y="58" width="80" height="9" rx="4"/><rect x="20" y="76" width="80" height="9" rx="4"/></g></svg><span id="brakeLbl">브레이크</span></div>
+    <div class="pedal" id="gas"><svg viewBox="0 0 90 160"><defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a6f78"/><stop offset="1" stop-color="#25282e"/></linearGradient></defs><rect x="6" y="6" width="78" height="148" rx="20" fill="url(#pg)" stroke="rgba(255,255,255,.28)" stroke-width="2"/><g fill="#15171b"><rect x="22" y="20" width="9" height="104" rx="4"/><rect x="40" y="20" width="9" height="104" rx="4"/><rect x="58" y="20" width="9" height="104" rx="4"/></g><rect x="6" y="6" width="78" height="10" rx="5" fill="#ff3b2f" opacity=".85"/></svg><span id="gasLbl">엑셀</span></div>
+  </div>
+  <div id="toast"></div><div id="fps" class="num"></div>
+</section>
+
+<style>
+.modal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:rgba(4,5,7,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.sheet{width:min(520px,92vw);max-height:88vh;overflow:auto;padding:18px 20px;border-radius:20px;background:var(--glass2);border:1px solid var(--line);touch-action:pan-y}
+.sheet h3{font-family:'Black Han Sans';font-weight:400;font-size:24px;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row label{font-weight:700}
+.row small{display:block;color:var(--mute);font-weight:400;font-size:12px}
+.row .seg{background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.row .seg button{min-height:36px;padding:0 12px;font-size:13px}
+input[type=range]{width:180px;accent-color:var(--acc);height:28px}
+.menu-list{display:grid;gap:10px;margin-top:6px}
+.menu-list button{min-height:52px;border-radius:14px;font-weight:700;font-size:16px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.menu-list .primary{background:linear-gradient(180deg,#ff5a3c,#e0261b);border:0}
+</style>
+<div id="menu" class="modal hidden"><div class="sheet"><h3>일시정지</h3><div class="menu-list"><button class="primary" id="mResume">계속 달리기</button><button id="mReset">다시하기 (수리 + 출발 지점)</button><button id="mMap">맵 바꾸기</button><button id="mGarage">차고로 (차 바꾸기)</button></div></div></div>
+<div id="settings" class="modal hidden"><div class="sheet">
+  <h3>설정 <button class="icon" id="sClose" aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <div class="row"><label>시간대<small>낮 · 노을 · 밤 (헤드라이트, 가로등 점등)</small></label><div class="seg" data-key="tod"><button data-v="day">낮</button><button data-v="sunset">노을</button><button data-v="night">밤</button></div></div>
+  <div class="row"><label>그래픽 품질<small>그림자 · 빛 번짐 · 반사 · 나무 밀도</small></label><div class="seg" data-key="quality"><button data-v="low">낮음</button><button data-v="medium">중간</button><button data-v="high">높음</button><button data-v="ultra">울트라</button></div></div>
+  <div class="row"><label>해상도<small>낮추면 더 부드럽게 달려요</small></label><div class="seg" data-key="res"><button data-v="0.5">50%</button><button data-v="0.75">75%</button><button data-v="1">100%</button><button data-v="1.25">125%</button></div></div>
+  <div class="row"><label>조향 방식</label><div class="seg" data-key="steerMode"><button data-v="wheel">핸들</button><button data-v="buttons">버튼</button></div></div>
+  <div class="row"><label>주행 보조<small>트랙션·자세 제어 (끄면 드리프트 가능)</small></label><div class="seg" data-key="assist"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
+  <div class="row"><label>소리</label><input type="range" id="vol" min="0" max="100" value="80" aria-label="소리 크기"></div>
+  <div class="row"><label>FPS 표시</label><div class="seg" data-key="fps"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
+  <div class="row"><small>키보드: W/↑ 엑셀 · S/↓ 브레이크·후진 · A/D 핸들 · Space 사이드 · C 시점 · R 다시하기 · H 경적</small></div>
+</div></div>
+
+<style>
+#rotate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(6,7,9,.92);text-align:center;padding:24px}
+#rotate svg{width:72px;height:72px;margin:0 auto 12px;display:block;animation:rot 2s ease-in-out infinite}
+@keyframes rot{0%,20%{transform:rotate(0)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+#rotate p{color:var(--mute);margin:6px 0 18px}
+</style>
+<div id="rotate" class="hidden"><div><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><b style="font-size:20px">가로로 돌려주세요</b><p>가로 화면에서 핸들과 페달이 가장 편해요</p><button class="ghost" id="rotOk">세로로 계속하기</button></div></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="./main.js"></script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));</script>
+</body>
+</html>
