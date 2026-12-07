@@ -109,10 +109,11 @@ function finish(spec, o) {
     wheels: [[S.zf, true, 1], [S.zf, true, -1], [S.zr, false, 1], [S.zr, false, -1]].map(([z, f, s]) => ({ x: s * S.track / 2, z, front: f, s, misalign: 0, flip: 1 })),
     dims: { L: S.L, W: S.W, wr: S.wr, zf: S.zf, zr: S.zr, track: S.track, H: S.H },
     damage: { front: 0, rear: 0, left: 0, right: 0, total: 0 },
-    setPaint(hex) { paint.color.set(hex); }, deformAt(P, D, s) { return deformCar(car, P, D, s); }, repair() { repairCar(car); },
+    setPaint(hex) { paint.color.set(hex); }, deformAt(P, D, s, R, total) { return deformCar(car, P, D, s, R, total); }, repair() { repairCar(car); },
   }, o.extra || {});
   snapshotHomes(car); return car;
 }
+export const H = { loft, box, slab, tube, V, emissive, tireGeo, spokedRim, discGeo, finish };
 export function buildExtraVehicle(spec, opt = {}) {
   if (spec.kind === 'bike') return buildMoto(spec, opt);
   if (spec.kind === 'bicycle') return buildBicycle(spec, opt);

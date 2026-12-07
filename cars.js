@@ -549,7 +549,7 @@ export function buildCar(spec, opt = {}) {
     dims: { L, W, wr: S.wr, zf: S.zf, zr: S.zr, track: S.track, H: S.H ?? (shoulder((C.r1 + C.f1) / 2, C.base).y + C.h) },
     damage: { front: 0, rear: 0, left: 0, right: 0, total: 0 },
     setPaint(hex) { paint.color.set(hex); },
-    deformAt(P, D, s) { return deformCar(car, P, D, s); },
+    deformAt(P, D, s, R, total) { return deformCar(car, P, D, s, R, total); },
     repair() { repairCar(car); },
   };
   snapshotHomes(car);
@@ -990,24 +990,49 @@ function roundRectShapeW(w, h, r) { return roundRectShape(w, h, r); }
 
 // ------------------------------------------------------------------ deformation
 function hashN(x, y, z) { return Math.sin(x * 37.1 + y * 11.7 + z * 23.3) * Math.cos(y * 41.3 - z * 17.9 + x * 7.7); }
-export function deformCar(car, P, D, s) {
-  // P: local point, D: local unit vector pointing INTO the car, s: strength (meters-ish)
-  const R = 0.38 + s * 1.05; const R2 = R * R; const maxD = 0.62; let moved = 0;
-  for (const d of car.deformables) {
+// smooth 3D value noise (stable crease pattern for crumpled sheet metal)
+function h3(i, j, k) { let n = (i * 374761393 + j * 668265263 + k * 1274126177) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; return ((n ^ (n >>> 16)) & 0xffff) / 32767.5 - 1; }
+function vnoise(x, y, z) {
+  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z); let u = x - i, v = y - j, w = z - k; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
+  const l = (a, b, t) => a + (b - a) * t;
+  return l(l(l(h3(i, j, k), h3(i + 1, j, k), u), l(h3(i, j + 1, k), h3(i + 1, j + 1, k), u), v), l(l(h3(i, j, k + 1), h3(i + 1, j, k + 1), u), l(h3(i, j + 1, k + 1), h3(i + 1, j + 1, k + 1), u), v), w);
+}
+// Push sheet metal in around P along D (both in the car's local space).
+// s: extra depth for this hit (m), R: dent radius (m), total: accumulated dent depth of that zone (m).
+export function crumpleGeometry(list, P, D, s, R, maxD = 0.7) {
+  const R2 = R * R * 1.9; let moved = 0;
+  // two tangents for buckling folds
+  const tx = Math.abs(D.y) < 0.9 ? -D.z : 1, ty = Math.abs(D.y) < 0.9 ? 0 : 0, tz = Math.abs(D.y) < 0.9 ? D.x : 0; const tl = Math.hypot(tx, ty, tz) || 1;
+  const T1x = tx / tl, T1y = ty / tl, T1z = tz / tl; const T2x = D.y * T1z - D.z * T1y, T2y = D.z * T1x - D.x * T1z, T2z = D.x * T1y - D.y * T1x;
+  for (const d of list) {
     const a = d.pa.array, o = d.orig; let any = false;
     for (let i = 0; i < a.length; i += 3) {
-      const dx = a[i] - P.x, dy = (a[i + 1] - P.y) * 0.75, dz = a[i + 2] - P.z; const r2 = dx * dx + dy * dy + dz * dz; if (r2 > R2) continue;
-      const f = Math.pow(1 - Math.sqrt(r2) / R, 1.6); const n = hashN(o[i], o[i + 1], o[i + 2]);
-      let nx = a[i] + D.x * s * f * 0.62 + n * s * f * 0.09, ny = a[i + 1] + D.y * s * f * 0.62 + Math.abs(n) * s * f * 0.12, nz = a[i + 2] + D.z * s * f * 0.62 + hashN(o[i + 2], o[i], o[i + 1]) * s * f * 0.09;
-      let ox = nx - o[i], oy = ny - o[i + 1], oz = nz - o[i + 2]; const m = Math.hypot(ox, oy, oz); if (m > maxD) { const k = maxD / m; ox *= k; oy *= k; oz *= k; }
-      a[i] = o[i] + ox; a[i + 1] = o[i + 1] + oy; a[i + 2] = o[i + 2] + oz; any = true; moved++;
+      const dx = a[i] - P.x, dy = (a[i + 1] - P.y) * 0.8, dz = a[i + 2] - P.z; const r2 = dx * dx + dy * dy + dz * dz; if (r2 > R2) continue;
+      const r = Math.sqrt(r2) / R; const ox0 = o[i], oy0 = o[i + 1], oz0 = o[i + 2];
+      let px = 0, py = 0, pz = 0;
+      if (r < 1) {
+        const f = (1 - r * r) * (1 - r * r); // smooth bowl
+        const n1 = vnoise(ox0 * 6.5, oy0 * 6.5, oz0 * 6.5), n2 = vnoise(ox0 * 13 + 7, oy0 * 13, oz0 * 13 + 3);
+        const crease = 0.8 + 0.3 * n1 + 0.12 * n2; // uneven depth = folds
+        const push = s * f * crease; px += D.x * push; py += D.y * push - s * f * 0.07; pz += D.z * push;
+        const buck = s * f * (1 - f) * 0.6; const b1 = vnoise(ox0 * 9 + 2, oy0 * 9, oz0 * 9) * buck, b2 = vnoise(ox0 * 9, oy0 * 9 + 5, oz0 * 9) * buck * 0.6; // sideways buckling
+        px += T1x * b1 + T2x * b2; py += T1y * b1 + T2y * b2; pz += T1z * b1 + T2z * b2;
+      } else { const t = (r - 1) / 0.38; if (t < 1) { const bump = Math.sin(t * Math.PI) * s * 0.1; px -= D.x * bump; py -= D.y * bump; pz -= D.z * bump; } } // metal bulges around the dent rim
+      let ox = a[i] + px - ox0, oy = a[i + 1] + py - oy0, oz = a[i + 2] + pz - oz0; const m = Math.hypot(ox, oy, oz); if (m > maxD) { const k = maxD / m; ox *= k; oy *= k; oz *= k; }
+      a[i] = ox0 + ox; a[i + 1] = oy0 + oy; a[i + 2] = oz0 + oz; any = true; moved++;
     }
     if (any) { d.pa.needsUpdate = true; d.mesh.geometry.computeVertexNormals(); d.mesh.geometry.computeBoundingSphere(); }
   }
-  // lamps / mirrors
+  return moved;
+}
+export function deformCar(car, P, D, s, R, total) {
+  // P: local point, D: local unit vector pointing INTO the car
+  if (R === undefined) R = 0.38 + s * 1.05; if (total === undefined) total = s;
+  const moved = s > 0.0005 ? crumpleGeometry(car.deformables, P, D, s, R) : 0;
+  // lamps / mirrors break once the dent there is real
   for (const lg of car.lampGroups) {
     if (lg.broken) continue; const wp = lg.c || lg.g.position; const dist = Math.hypot(wp.x - P.x, wp.y - P.y, wp.z - P.z);
-    if (dist < R * 0.75 && s > 0.08) {
+    if (dist < R * 0.8 && total > 0.09) {
       lg.broken = true; for (const m of lg.mats) { m.userData.broken = true; m.emissiveIntensity = 0; m.color.set(0x2a2a2a); }
       if (lg.kind === 'mirror') { lg.g.rotation.x += 0.9; lg.g.position.y -= 0.08; }
     }
@@ -1015,21 +1040,25 @@ export function deformCar(car, P, D, s) {
   // glass cracks
   for (const gm of car.glassParts) {
     if (gm.userData.cracked || !gm.userData.crack) continue; gm.geometry.computeBoundingSphere(); const c = gm.geometry.boundingSphere.center;
-    if (Math.hypot(c.x - P.x, c.y - P.y, c.z - P.z) < R + gm.geometry.boundingSphere.radius * 0.6 && s > 0.12) { gm.userData.cracked = true; gm.userData.crack.visible = true; }
+    if (Math.hypot(c.x - P.x, c.y - P.y, c.z - P.z) < R + gm.geometry.boundingSphere.radius * 0.5 && total > 0.16) { gm.userData.cracked = true; gm.userData.crack.visible = true; }
   }
-  // damage zones
-  const dm = car.damage; const zf = car.dims.L * 0.25;
-  if (P.z > zf) dm.front += s; else if (P.z < -zf) dm.rear += s; if (P.x > car.dims.W * 0.25) dm.left += s; else if (P.x < -car.dims.W * 0.25) dm.right += s;
-  dm.total = Math.min(1, (dm.front + dm.rear + dm.left + dm.right) / 3);
-  for (const w of car.wheels) { const dd = Math.hypot(w.x - P.x, w.z - P.z); if (dd < R && s > 0.15) w.misalign = clamp(w.misalign + (Math.random() - 0.5) * s * 0.12, -0.12, 0.12); }
+  for (const w of car.wheels) { const dd = Math.hypot(w.x - P.x, w.z - P.z); if (dd < R && total > 0.22 && s > 0.01) w.misalign = clamp(w.misalign + (Math.random() - 0.5) * s * 0.5, -0.1, 0.1); }
   return moved;
+}
+// parked (baked) cars share geometry: give the hit one its own copy, then dent it
+export function deformStatic(obj, Pw, Dw, s, R) {
+  if (!obj.userData.own) { obj.userData.own = []; obj.traverse(m => { if (!m.isMesh || !m.geometry.attributes.position) return; m.geometry = m.geometry.clone(); const pa = m.geometry.attributes.position; obj.userData.own.push({ mesh: m, pa, orig: Float32Array.from(pa.array) }); }); }
+  for (const d of obj.userData.own) {
+    const inv = d.mesh.matrixWorld.clone().invert(); const P = Pw.clone().applyMatrix4(inv); const D = Dw.clone().transformDirection(inv);
+    crumpleGeometry([d], P, D, s, R);
+  }
 }
 export function repairCar(car) {
   for (const d of car.deformables) { d.pa.array.set(d.orig); d.pa.needsUpdate = true; d.mesh.geometry.computeVertexNormals(); }
   for (const lg of car.lampGroups) { if (!lg.broken) continue; lg.broken = false; for (const m of lg.mats) { m.userData.broken = false; m.color.setHex(m.userData.c0 ?? 0xffffff); } if (lg.home) { lg.g.position.copy(lg.home.p); lg.g.quaternion.copy(lg.home.q); } }
   for (const gm of car.glassParts) { gm.userData.cracked = false; if (gm.userData.crack) gm.userData.crack.visible = false; }
   for (const w of car.wheels) w.misalign = 0;
-  Object.assign(car.damage, { front: 0, rear: 0, left: 0, right: 0, total: 0 });
+  Object.assign(car.damage, { front: 0, rear: 0, left: 0, right: 0, total: 0 }); car.dmgE = null;
 }
 export function snapshotHomes(car) { for (const lg of car.lampGroups) lg.home = { p: lg.g.position.clone(), q: lg.g.quaternion.clone() }; }
 
