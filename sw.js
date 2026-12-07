@@ -1,5 +1,5 @@
 // REAL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
-const VERSION = 'realdrive-v6';
+const VERSION = 'realdrive-v7';
 const CORE = ['./', './index.html', './manifest.webmanifest', './main.js', './cars.js', './vehicles2.js', './maps.js', './physics.js', './audio.js', './util.js', './vehicles3.js', './net.js', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,5 +21,5 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  e.respondWith(fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); } return res; }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html'))));
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); } return res; }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html'))));
 });
