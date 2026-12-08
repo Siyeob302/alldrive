@@ -30,7 +30,8 @@ export class AudioFX {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = this.ctx = new AC();
     this.master = c.createGain(); this.master.gain.value = this.vol;
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
-    this.master.connect(comp).connect(c.destination);
+    this.uwF = c.createBiquadFilter(); this.uwF.type = 'lowpass'; this.uwF.frequency.value = 22000; this.uwF.Q.value = 0.7;
+    this.master.connect(this.uwF).connect(comp).connect(c.destination);
     this.cabin = c.createBiquadFilter(); this.cabin.type = 'lowpass'; this.cabin.frequency.value = 18000; this.cabin.connect(this.master);
     this.engBus = c.createGain(); this.engBus.connect(this.cabin);
     this.fx = c.createGain(); this.fx.connect(this.master);
@@ -183,3 +184,5 @@ export class AudioFX {
 
 AudioFX.prototype.bell = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [f, g0, d] of [[2950, 0.16, 0.9], [4380, 0.07, 0.5], [6120, 0.03, 0.3]]) for (const dt of [0, 0.16]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; const g = c.createGain(); g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(g0, t + dt + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + d); o.connect(g).connect(this.fx); o.start(t + dt); o.stop(t + dt + d + 0.05); } };
 AudioFX.prototype.airbrake = function () { if (!this.ctx) return; this.burst(0.7, 6000, 2500, 'highpass', 0.18, 0.7); };
+AudioFX.prototype.setUnder = function (on) { if (!this.ctx || !this.uwF) return; this.uwF.frequency.setTargetAtTime(on ? 650 : 22000, this.ctx.currentTime, 0.08); };
+AudioFX.prototype.ping = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [d, g0] of [[0, 0.22], [0.9, 0.08], [1.8, 0.03]]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(1480, t + d); o.frequency.exponentialRampToValueAtTime(1320, t + d + 0.9); const g = c.createGain(); g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(g0, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 1.1); o.connect(g).connect(this.fx); o.start(t + d); o.stop(t + d + 1.2); } };

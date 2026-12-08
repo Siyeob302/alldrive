@@ -7,9 +7,10 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { deformStatic } from './cars.js';
 import { CARS, buildCar } from './cars.js';
 import { MAPS, buildMap, resetProps, SURF } from './maps.js';
-import { Vehicle, Heli, Plane, updateProps } from './physics.js';
+import { Vehicle, Heli, Plane, Boat, Sub, updateProps } from './physics.js';
 import { EXTRA, buildExtraVehicle } from './vehicles2.js';
 import { EXTRA2, buildExtra3 } from './vehicles3.js';
+import { EXTRA3, buildExtra4 } from './vehicles4.js';
 import { AudioFX } from './audio.js';
 import { net } from './net.js';
 import { TEX, clamp, lerp, setAniso } from './util.js';
@@ -20,12 +21,20 @@ const isMobile = isTouch && Math.min(screen.width, screen.height) < 900;
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 // ------------------------------------------------------------------ settings
-const ALL = [...CARS, ...EXTRA, ...EXTRA2]; const CATS = ['전체', '스포츠', '일상', '특수', '이륜', '하늘'];
-const buildAny = (spec, opt) => (spec.kind === 'car' ? buildCar(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
-const DEF = { carId: 'gt', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off' };
-const S = { ...DEF }; try { Object.assign(S, JSON.parse(localStorage.getItem('realdrive.v2') || '{}')); } catch (_) { }
-if (!ALL.find(c => c.id === S.carId)) S.carId = 'gt'; const curSpec = () => ALL.find(c => c.id === S.carId);
-const save = () => { try { localStorage.setItem('realdrive.v2', JSON.stringify(S)); } catch (_) { } };
+const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3]; const CATS = ['전체', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
+const SEA = (sp) => sp.kind === 'boat' || sp.kind === 'sub'; const WATER_MAPS = new Set(MAPS.filter(m => m.water).map(m => m.id));
+const buildAny = (spec, opt) => (spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
+const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off' };
+const S = { ...DEF }; try { Object.assign(S, JSON.parse(localStorage.getItem('alldrive.v1') || localStorage.getItem('realdrive.v2') || '{}')); } catch (_) { }
+// ---- economy: coins (earned only by driving and racing) buy vehicles in the shop
+const PRICE = { sedan: 0, hatch: 0, roadbike: 0, scooter: 0, kart: 1500, taxi: 1500, van: 1500, forklift: 1500, suv: 2500, ev: 2500, retro: 2500, pickup: 2500, jetski: 2500, muscle: 4000, police: 4000, ambulance: 4000, bus: 4000, dumptruck: 4000, excavator: 4000, mixer: 6000, superbike: 6000, speedboat: 6000, monster: 6000, gt: 8000, semi: 8000, firetruck: 8000, formula: 12000, heli: 12000, submarine: 12000, plane: 15000, hyper: 20000 };
+const price = (sp) => PRICE[sp.id] ?? 5000;
+if (!Array.isArray(S.owned)) S.owned = ALL.filter(sp => !price(sp)).map(sp => sp.id); for (const sp of ALL) if (!price(sp) && !S.owned.includes(sp.id)) S.owned.push(sp.id);
+if (typeof S.coins !== 'number' || !isFinite(S.coins)) S.coins = 3000;
+const owns = () => true; // every vehicle is free const RACE_KINDS = new Set(['car', 'truck', 'bike', 'bicycle', 'kart']); const raceOK = (sp) => RACE_KINDS.has(sp.kind);
+if (!ALL.find(c => c.id === S.carId) || !owns(S.carId)) S.carId = 'sedan'; const curSpec = () => ALL.find(c => c.id === S.carId);
+let GCTX = 'single', shopId = null; const viewSpec = () => ALL.find(c => c.id === (shopId || S.carId));
+const save = () => { try { localStorage.setItem('alldrive.v1', JSON.stringify(S)); } catch (_) { } };
 const QUAL = {
   low: { shadow: 0, bloom: false, density: 0.35, aniso: 2, mirror: false, far: 1100, maxDpr: 1.25 },
   medium: { shadow: 1024, bloom: false, density: 0.6, aniso: 4, mirror: false, far: 1600, maxDpr: 2 },
@@ -92,6 +101,7 @@ function neutral(car) {
   else if (car.kind === 'plane') car.animate({ x: 0, y: 0, z: 0, q: [0, 0, 0, 1], prop: 0, thr: 0, rpm: 0, joyX: 0, joyY: 0, w: [0, 0, 0], wheels: [{ rot: 0 }] }, 0.016, false, false);
   else car.animate({ x: 0, y: car.dims.wr, z: 0, yaw: 0, pitch: 0, roll: 0, ayLat: 0, axLong: 0, speed: 0, kmh: 0, steerAngle: 0, steer: 0, thr: 0, rpm: 0, vLong: 0, wr: car.dims.wr, wheels: [{ rot: 0, susp: 0 }, { rot: 0, susp: 0 }, { rot: 0, susp: 0 }, { rot: 0, susp: 0 }] }, 0.016, false);
   if (car.inter && car.inter.hideInFP) for (const o of car.inter.hideInFP) o.visible = true;
+  if (car.stand) car.stand.visible = true;
 }
 function getCar(spec) {
   let car = carCache.get(spec.id); const pi = S.paints[spec.id] ?? 0;
@@ -101,9 +111,9 @@ function getCar(spec) {
 let garageBox = { size: new THREE.Vector3(4.6, 1.3, 2), center: new THREE.Vector3(0, 0.6, 0) };
 let garageGen = 0;
 function garageCar() {
-  const spec = curSpec(); fillGarageUI(); const gen = ++garageGen;
+  const spec = viewSpec(); fillGarageUI(); const gen = ++garageGen;
   const doIt = () => {
-    if (gen !== garageGen || (mode !== 'garage' && mode !== 'mapsel' && mode !== 'boot')) { $('gBusy').classList.add('hidden'); return; }
+    if (gen !== garageGen || !SHOWM.has(mode)) { $('gBusy').classList.add('hidden'); return; }
     if (garage.car) garage.turn.remove(garage.car.root);
     const car = getCar(spec); if (car.root.parent) car.root.parent.remove(car.root); if (car === W.car) detachLights(); car.repair(); neutral(car); car.glass.opacity = 0.42;
     if (car.special && car.special.lightbar) { car.special.lightbar.r.emissiveIntensity = car.special.lightbar.b.emissiveIntensity = 0.2; }
@@ -117,9 +127,10 @@ function garageCar() {
 }
 let prebuildT = null;
 function prewarm(c) { const car = getCar(c); try { if (renderer.compileAsync) renderer.compileAsync(car.root, garage.cam, garage.scene).catch(() => { }); } catch (_) { } idlePrebuild(); }
-function idlePrebuild() { clearTimeout(prebuildT); prebuildT = setTimeout(() => { if (mode !== 'garage' && mode !== 'mapsel') return; const list = visibleList(); const i = list.findIndex(c => c.id === S.carId); for (const d of [1, -1, 2, -2, 3]) { const c = list[(i + d + list.length) % list.length]; if (c && !carCache.has(c.id)) { prewarm(c); return; } } for (const c of ALL) if (!carCache.has(c.id)) { prewarm(c); return; } }, 900); }
+function idlePrebuild() { clearTimeout(prebuildT); prebuildT = setTimeout(() => { if (!SHOWM.has(mode)) return; const list = visibleList(); if (!list.length) return; const i = Math.max(0, list.findIndex(c => c.id === viewSpec().id)); for (const d of [1, -1, 2, -2, 3]) { const c = list[(i + d + list.length) % list.length]; if (c && !carCache.has(c.id)) { prewarm(c); return; } } for (const c of ALL) if (!carCache.has(c.id)) { prewarm(c); return; } }, 900); }
 let stageRect = null;
-function frameStage() { const el = $('stage'); stageRect = el && mode !== 'boot' ? el.getBoundingClientRect() : null; }
+const SHOWM = new Set(['garage', 'mapsel', 'boot', 'home', 'lobby']);
+function frameStage() { const el = mode === 'home' ? $('hStage') : mode === 'lobby' ? $('lStage') : $('stage'); stageRect = el && mode !== 'boot' ? el.getBoundingClientRect() : null; }
 function garageUpdate(dt) {
   if (!garage.drag) { garage.vel = lerp(garage.vel, 0.18, dt * 0.8); } garage.ang += garage.vel * dt; garage.turn.rotation.y = garage.ang;
   const c = garage.cam; const t = performance.now() / 1000; const Wd = innerWidth, Hd = innerHeight;
@@ -165,7 +176,7 @@ function applyTOD() {
   sun.color.set(T.sun); sun.intensity = T.sI; hemi.color.set(T.hs); hemi.groundColor.set(T.hg); hemi.intensity = T.hI;
   renderer.toneMappingExposure = T.exp;
   if (map) {
-    const fc = map.fog[S.tod]; W.scene.fog = new THREE.FogExp2(fc, map.fogDen * (night ? 1.25 : 1));
+    const fc = map.fog[S.tod]; W.scene.fog = new THREE.FogExp2(fc, map.fogDen * (night ? 1.25 : 1)); W.under = false; W.scene.background = null; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false);
     for (const nm of map.nightMats) nm.m.emissiveIntensity = night ? nm.night : S.tod === 'sunset' ? (nm.sunset ?? nm.night * 0.3) : nm.day;
     for (const o of map.nightObjs) if (o.obj) o.obj.visible = night;
     nightDome.material.uniforms.hz.value.set(map.id === 'city' ? 0x2a2a3c : 0x18213a);
@@ -206,7 +217,7 @@ class Particles {
   clear() { this.p.length = 0; this.g.setDrawRange(0, 0); }
 }
 const smoke = new Particles(700, TEX.smoke(), false); const sparks = new Particles(500, TEX.sprite(), true);
-W.scene.add(smoke.pts, sparks.pts);
+smoke.pts.renderOrder = 3; sparks.pts.renderOrder = 3; W.scene.add(smoke.pts, sparks.pts);
 // skid marks
 class Skids {
   constructor(max = 2400) { this.max = max; this.i = 0; const g = new THREE.BufferGeometry(); this.pos = new Float32Array(max * 4 * 3); this.col = new Float32Array(max * 4 * 4); const idx = new Uint32Array(max * 6); for (let q = 0; q < max; q++) { const v = q * 4; idx.set([v, v + 2, v + 1, v + 1, v + 2, v + 3], q * 6); }
@@ -235,7 +246,7 @@ function setupPlayerCar() {
   if (garage.car && garage.car.root.parent === garage.turn) garage.turn.remove(garage.car.root);
   if (W.car && W.car.root.parent === W.scene) W.scene.remove(W.car.root);
   const car = getCar(spec); if (car.root.parent) car.root.parent.remove(car.root); car.repair(); neutral(car);
-  W.car = car; W.scene.add(car.root); W.veh = spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : new Vehicle(spec, car);
+  if (car.stand) car.stand.visible = false; W.car = car; W.scene.add(car.root); W.veh = spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : spec.kind === 'boat' ? new Boat(spec, car) : spec.kind === 'sub' ? new Sub(spec, car) : new Vehicle(spec, car);
   const st = spec.style; const heli = spec.kind === 'heli', plane = spec.kind === 'plane';
   for (const s of (spec.kind === 'car' || spec.kind === 'truck' ? [1, -1] : spec.kind === 'kart' ? [] : [0])) { const L = new THREE.SpotLight(0xfff4e0, 0, heli || plane ? 240 : 170, heli ? 0.55 : 0.48, 0.6, 1.6);
     if (heli) { L.position.set(0, 0.7, 2.1); L.target.position.set(0, -30, 26); } else if (plane) { L.position.set(1.6, 2.2, 0.5); L.target.position.set(1.6, -6, 40); } else { L.position.set(s * spec.shape.W / 2 * 0.6, st.hlY, spec.shape.L / 2 - 0.2); L.target.position.set(s * 1.2, 0, 30); }
@@ -247,24 +258,25 @@ function setupPlayerCar() {
   W.siren = false; W.fare = 0; W.dist = 0; W.wasMoving = false; setupControls(spec.kind);
 }
 function spawnCar() {
-  const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : m.spawn;
-  let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : 4.2), back = -(row - 1) * (plane || heli ? 24 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
-  if (heli || plane) v.reset(sx, v.ground(m, sx, sz), sz, sp.yaw); else v.reset(sx, m.height(sx, sz), sz, sp.yaw); if (net.on) net.send('rep');
+  const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane, sea = v instanceof Boat || v instanceof Sub; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : sea && v instanceof Sub && m.subSpawn ? m.subSpawn : sea && m.waterSpawn ? m.waterSpawn : m.spawn;
+  if (W.race && W.race.T && racePlace()) return;
+  let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : sea ? 7 : 4.2), back = -(row - 1) * (plane || heli ? 24 : sea ? 14 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
+  if (heli || plane) v.reset(sx, v.ground(m, sx, sz), sz, sp.yaw); else if (sea) { const wl = m.water ? m.water(sx, sz) : null; v.reset(sx, wl === null ? m.height(sx, sz) : v instanceof Sub ? v.ground(m, sx, sz) : wl + (v.spec.float || [0.3])[0], sz, sp.yaw); } else v.reset(sx, m.height(sx, sz), sz, sp.yaw); if (net.on) net.send('rep');
   W.camYaw = sp.yaw; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(m); W.dist = 0;
-  W.lap = m.track && !heli && !plane ? { t: 0, best: null, last: null, idx: -1, half: false, started: false, n: 0 } : null; $('lap').classList.toggle('hidden', !W.lap);
+  W.lap = m.track && !heli && !plane && !net.on ? { t: 0, best: null, last: null, idx: -1, half: false, started: false, n: 0 } : null; $('lap').classList.toggle('hidden', !W.lap);
   placeCamera(true);
 }
 function setupControls(kind) {
-  const heli = kind === 'heli' || kind === 'plane';
+  const heli = kind === 'heli' || kind === 'plane' || kind === 'sub';
   $('joyUI').classList.toggle('hidden', !heli); $('wheelUI').classList.toggle('hidden', heli);
   $('steerZone').classList.toggle('hidden', !heli && S.steerMode !== 'wheel'); $('btnSteer').classList.toggle('hidden', heli || S.steerMode !== 'buttons');
-  $('gasLbl').textContent = kind === 'plane' ? '가속' : heli ? '상승' : kind === 'bicycle' ? '페달' : '엑셀'; $('brakeLbl').textContent = kind === 'plane' ? '감속' : heli ? '하강' : '브레이크';
-  const sp = W.car && mode === 'drive' ? W.car.spec : curSpec(); $('hbBtn').classList.toggle('hidden', heli || kind === 'bicycle'); $('hornBtn').classList.toggle('hidden', heli); $('hornBtn').setAttribute('aria-label', sp.siren ? '사이렌' : kind === 'bicycle' ? '벨' : '경적'); $('hornBtn').classList.toggle('siren', !!sp.siren);
+  $('gasLbl').textContent = kind === 'plane' ? '가속' : heli ? '상승' : kind === 'bicycle' ? '페달' : kind === 'boat' ? '전진' : '엑셀'; $('brakeLbl').textContent = kind === 'plane' ? '감속' : heli ? (kind === 'sub' ? '잠수' : '하강') : kind === 'boat' ? '후진' : '브레이크';
+  const sp = W.car && mode === 'drive' ? W.car.spec : curSpec(); $('hbBtn').classList.toggle('hidden', heli || kind === 'bicycle'); $('hornBtn').classList.toggle('hidden', heli && kind !== 'sub'); $('hornBtn').setAttribute('aria-label', sp.siren ? '사이렌' : kind === 'bicycle' ? '벨' : sp.action ? sp.action[0] : kind === 'sub' ? '소나' : '경적'); $('hornBtn').classList.toggle('siren', !!sp.siren);
 }
 let building = false;
 async function startDrive() {
-  if (building) return; if (net.on && !net.host && net.room.started && net.room.map) { S.mapId = net.room.map; if (net.room.tod) S.tod = net.room.tod; } building = true; audioOn(); if (net.on && net.host) net.setRoom({ map: S.mapId, tod: S.tod, started: true }); for (const k of ['gas', 'brake', 'hb', 'horn', 'l', 'r']) touch[k] = false; touch.jx = touch.jy = touch.wheel = 0;
-  $('netSheet').classList.add('hidden'); show('loading'); const bar = $('ldBar'), txt = $('ldText'); const step = async (p, t) => { bar.style.width = p + '%'; txt.textContent = t; await nextFrame(); };
+  if (building) return; const mp = net.on; const R = net.room; const racing = mp && R.mode === 'race'; if (mp) { S.mapId = R.map; if (R.tod) S.tod = R.tod; } building = true; audioOn(); for (const k of ['gas', 'brake', 'hb', 'horn', 'l', 'r']) touch[k] = false; touch.jx = touch.jy = touch.wheel = 0;
+  for (const id of ['playSheet', 'mpSheet', 'resSheet', 'buySheet', 'nameSheet', 'settings']) $(id).classList.add('hidden'); closeMenu(); show('loading'); const bar = $('ldBar'), txt = $('ldText'); const step = async (p, t) => { bar.style.width = p + '%'; txt.textContent = t; await nextFrame(); };
   await step(8, '노면과 텍스처 굽는 중…');
   const key = S.mapId + '|' + Q().density + '|' + (S.quality === 'high' || S.quality === 'ultra');
   if (!W.map || W.mapKey !== key) {
@@ -274,12 +286,14 @@ async function startDrive() {
     W.map.group.traverse(o => { if (o.isMesh && o.receiveShadow === false) o.receiveShadow = true; });
     beacons();
   }
+  let swapped = false; if ((SEA(curSpec()) && !WATER_MAPS.has(S.mapId)) || (racing && !raceOK(curSpec()))) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); swapped = true; net.updateMe(myInfo()); }
+  W.race = racing ? newRace(R) : null; W.hold = mp && (R.state === 'loading' || (R.state === 'race' && racing)); W.coinAcc = 0;
   await step(70, '차량 조립 중…'); setupPlayerCar();
   await step(88, '하늘과 조명 맞추는 중…'); applyQuality(); applyTOD(); spawnCar(); snowPts.visible = !!W.map.snow;
   try { if (renderer.compileAsync) await renderer.compileAsync(W.scene, W.cam); } catch (_) { }
   audio.setCar(curSpec());
-  await step(100, '출발!'); applyTOD(); show('drive'); building = false; if (W.map) W.map.dyn = []; if (roomPending) { roomPending = false; setTimeout(() => onRoom(net.room), 50); }
-  const heli = W.veh instanceof Heli, plane = W.veh instanceof Plane; toast(heli ? '로터 회전 중… 잠시 후 상승!' : plane ? '가속을 눌러 출력을 올리고, 시속 110km에서 조이스틱을 아래로 당기면 이륙해요' : W.map.track ? '' : '출발!', heli || plane ? 3600 : 1200); if (W.map.track && !heli && !plane) startLights();
+  await step(100, mp ? (racing ? '모두 기다리는 중…' : '출발!') : '출발!'); applyTOD(); show('drive'); building = false; if (W.map) W.map.dyn = []; renderCoins(); afterLoad(mp, racing);
+  const heli = W.veh instanceof Heli, plane = W.veh instanceof Plane; const sea = W.veh instanceof Boat ? 1 : W.veh instanceof Sub ? 2 : 0; if (mp && W.hold) { if (swapped) toast(curSpec().name + '(으)로 바꿔 탔어요', 2200); return; } if (swapped) toast('물이 없는 맵이라 ' + curSpec().name + '(으)로 바꿔 탔어요', 2600); else if (sea) toast(sea === 2 ? '조이스틱으로 이동, 잠수 버튼으로 내려가고 상승 버튼으로 올라와요' : '전진을 누르고 핸들로 방향을 잡아요. 해안에 부딪히지 않게!', 3600); else toast(heli ? '로터 회전 중… 잠시 후 상승!' : plane ? '가속을 눌러 출력을 올리고, 시속 110km에서 조이스틱을 아래로 당기면 이륙해요' : W.map.track ? '' : '출발!', heli || plane ? 3600 : 1200); if (W.map.track && !heli && !plane) startLights();
 }
 let beaconMeshes = [];
 function beacons() { for (const b of beaconMeshes) W.scene.remove(b); beaconMeshes = []; const mat = new THREE.MeshBasicMaterial({ color: 0xff2020 }); for (const o of W.map.nightObjs) if (o.beacon) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), mat); m.position.set(o.x, o.y, o.z); W.scene.add(m); beaconMeshes.push(m); } W.beaconMat = mat; }
@@ -296,7 +310,7 @@ function applyQuality() {
 // ------------------------------------------------------------------ input
 const inp = { throttle: 0, brake: 0, steer: 0, handbrake: false, horn: false, joyX: 0, joyY: 0, up: false, down: false };
 const keys = new Set(); const touch = { gas: false, brake: false, hb: false, horn: false, l: false, r: false, wheel: 0, wheelOn: false, btnSteer: 0, jx: 0, jy: 0 };
-const isHeli = () => W.veh instanceof Heli; const isPlane = () => W.veh instanceof Plane; const isAir = () => isHeli() || isPlane();
+const isHeli = () => W.veh instanceof Heli; const isPlane = () => W.veh instanceof Plane; const isAir = () => isHeli() || isPlane(); const isSub = () => W.veh instanceof Sub; const isBoat = () => W.veh instanceof Boat; const isJoy = () => isAir() || isSub();
 addEventListener('keydown', e => {
   if (e.repeat) return; keys.add(e.code);
   if (mode === 'drive') { if (e.code === 'KeyC') setCam(S.cam === 'first' ? 'third' : 'first'); if (e.code === 'KeyR') spawnCar(); if (e.code === 'Escape') openMenu(); if (e.code === 'KeyH') hornPress(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); }
@@ -308,18 +322,20 @@ function hornPress() {
   const sp = W.car && W.car.spec; if (!sp || mode !== 'drive') return;
   if (sp.siren) { W.siren = !W.siren; toast(W.siren ? '사이렌 켜짐' : '사이렌 꺼짐', 900); }
   else if (sp.dump) { W.car.dumpUp = !W.car.dumpUp; toast(W.car.dumpUp ? '적재함 올리는 중' : '적재함 내리는 중', 1000); }
+  else if (sp.action) { W.car.dumpUp = !W.car.dumpUp; toast(W.car.dumpUp ? sp.action[0] : sp.action[1], 1000); }
+  else if (sp.kind === 'sub') { audio.ping ? audio.ping() : audio.bell(); W.sonar = 1; }
   else if (sp.kind === 'bicycle') audio.bell();
 }
 const wheelEl = $('wheelUI'), knobEl = document.querySelector('#joyUI i'); let lastWheelRot = 1e9;
 function readInput(dt) {
   const k = (c) => keys.has(c);
-  if (isAir()) {
+  if (isJoy()) {
     const kx = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0), ky = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     inp.joyX = kx || touch.jx; inp.joyY = ky || touch.jy; inp.up = touch.gas || k('Space') || k('KeyE'); inp.down = touch.brake || k('ShiftLeft') || k('ShiftRight') || k('KeyQ');
     inp.throttle = inp.up ? 1 : 0; inp.brake = inp.down ? 1 : 0; inp.steer = inp.joyX; inp.horn = false; inp.handbrake = false; return;
   }
   inp.throttle = (k('KeyW') || k('ArrowUp') || touch.gas) ? 1 : 0; inp.brake = (k('KeyS') || k('ArrowDown') || touch.brake) ? 1 : 0;
-  const sp = W.car.spec; inp.handbrake = k('Space') || touch.hb; inp.horn = (k('KeyH') || touch.horn) && !sp.siren && !sp.dump && sp.kind !== 'bicycle';
+  const sp = W.car.spec; inp.handbrake = k('Space') || touch.hb; inp.horn = (k('KeyH') || touch.horn) && !sp.siren && !sp.dump && !sp.action && sp.kind !== 'bicycle' && sp.kind !== 'sub';
   const kb = (k('KeyD') || k('ArrowRight') || touch.r ? 1 : 0) - (k('KeyA') || k('ArrowLeft') || touch.l ? 1 : 0);
   if (kb !== 0 || S.steerMode === 'buttons') { const tgt = kb; touch.btnSteer += clamp(tgt - touch.btnSteer, -dt * (tgt === 0 ? 5 : 2.6), dt * (tgt === 0 ? 5 : 2.6)); inp.steer = touch.btnSteer; }
   else { touch.btnSteer = 0; if (!touch.wheelOn) touch.wheel *= Math.exp(-dt * 7); inp.steer = clamp(touch.wheel / WHEEL_MAX, -1, 1); }
@@ -338,7 +354,7 @@ holdBtn($('gas'), 'gas'); holdBtn($('brake'), 'brake'); holdBtn($('hbBtn'), 'hb'
   const ang = (e) => { const r = z.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
   const joyMove = (e) => { const r = z.getBoundingClientRect(); let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2); const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
     knobEl.style.transform = `translate(${(dx * r.width * 0.29).toFixed(1)}px,${(dy * r.height * 0.29).toFixed(1)}px)`; const dz = (x) => (Math.abs(x) < 0.08 ? 0 : (x - Math.sign(x) * 0.08) / 0.92); touch.jx = dz(dx); touch.jy = dz(-dy); };
-  z.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { z.setPointerCapture(id); } catch (_) { } audioOn(); joy = isAir(); if (joy) joyMove(e); else { a0 = ang(e); w0 = touch.wheel; touch.wheelOn = true; } });
+  z.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { z.setPointerCapture(id); } catch (_) { } audioOn(); joy = isJoy(); if (joy) joyMove(e); else { a0 = ang(e); w0 = touch.wheel; touch.wheelOn = true; } });
   z.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (joy) { joyMove(e); return; } let a = ang(e); let d = a - a0; if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; w0 = clamp(w0 + d, -WHEEL_MAX, WHEEL_MAX); a0 = a; touch.wheel = w0; });
   const up = (e) => { if (e.pointerId !== id) return; id = null; touch.wheelOn = false; if (joy) { touch.jx = touch.jy = 0; knobEl.style.transform = ''; } };
   z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up); z.addEventListener('lostpointercapture', up);
@@ -385,11 +401,12 @@ function placeCamera(snap, dt = 0.016) {
   if (cam.up.y < 0.999) { cam.up.lerp(W.camUp.set(0, 1, 0), snap ? 1 : 1 - Math.exp(-dt * 5)).normalize(); }
   const rev = v.gear < 0 && v.vLong < -1; const target = v.yaw + (rev || heli ? 0 : clamp(Math.atan2(v.vLat, Math.max(5, Math.abs(v.vLong))) * 0.45, -0.5, 0.5) * (sp > 6 ? 1 : 0));
   W.camYaw = snap ? v.yaw : lerpAng(W.camYaw, target, 1 - Math.exp(-dt * (heli ? 2.6 : 4.2)));
-  const dist = heli ? 13.5 + Math.min(sp * 0.02, 4) : Math.max(two ? 4.3 : 0, d.L * 1.32 + 1.2 + Math.min(sp * 0.018, 1.6)); const hgt = (heli ? 4.6 : d.H * 0.78 + 0.75) + W.look.pitch * 3;
-  const yaw = W.camYaw + W.look.yaw; const cx = v.x - Math.sin(yaw) * dist, cz = v.z - Math.cos(yaw) * dist; const gy = W.map.height(cx, cz);
+  const cs = car.spec.cam; const floorAt = (x, z) => (kind === 'sub' && W.map.seabed ? W.map.seabed(x, z) : W.map.height(x, z));
+  const dist = heli ? 13.5 + Math.min(sp * 0.02, 4) : cs ? cs[0] + Math.min(sp * 0.02, 2) : Math.max(two ? 4.3 : 0, d.L * 1.32 + 1.2 + Math.min(sp * 0.018, 1.6)); const hgt = (heli ? 4.6 : cs ? cs[1] : d.H * 0.78 + 0.75) + W.look.pitch * 3;
+  const yaw = W.camYaw + W.look.yaw; const cx = v.x - Math.sin(yaw) * dist, cz = v.z - Math.cos(yaw) * dist; const gy = floorAt(cx, cz);
   tmpV.set(cx, Math.max(v.y - v.wr + hgt, gy + 0.6), cz);
   if (snap) cam.position.copy(tmpV); else { const kxz = 1 - Math.exp(-dt * (heli ? 6 : 14)); cam.position.x = lerp(cam.position.x, tmpV.x, kxz); cam.position.z = lerp(cam.position.z, tmpV.z, kxz); cam.position.y = lerp(cam.position.y, tmpV.y, 1 - Math.exp(-dt * (heli ? 4 : 6))); }
-  cam.position.y = Math.max(cam.position.y, W.map.height(cam.position.x, cam.position.z) + 0.5);
+  cam.position.y = Math.max(cam.position.y, floorAt(cam.position.x, cam.position.z) + 0.5);
   const ahead = heli ? 3 : two ? 0.8 : 1.2; tmpV2.set(v.x + Math.sin(v.yaw) * ahead, v.y - v.wr + (heli ? 1.6 : d.H * 0.62), v.z + Math.cos(v.yaw) * ahead); cam.lookAt(tmpV2);
   if (shake > 0.01) { cam.position.x += (Math.random() - 0.5) * shake * 0.3; cam.position.y += (Math.random() - 0.5) * shake * 0.3; }
   const fov = (heli ? 60 + Math.min(sp * 0.06, 12) : 58 + Math.min(sp * 0.16, 20)); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); }
@@ -401,6 +418,7 @@ const nightK = () => (S.tod === 'night' ? 1 : S.tod === 'sunset' ? 0.5 : 0);
 function updateCarLights() {
   const car = W.car, v = W.veh; if (!car || car.root.parent !== W.scene) return; const nk = nightK();
   if (car.kind === 'heli' || car.kind === 'plane') { headL.forEach(L => (L.intensity = nk === 1 ? 1600 : nk ? 500 : 0)); if (car.kind === 'heli') for (const m of car.lamps.tail) m.emissiveIntensity = 3; for (const m of car.lamps.head) if (!m.userData.broken) m.emissiveIntensity = nk ? 2.5 : 0.6; if (car.inter) car.inter.accent.emissiveIntensity = nk ? 1.4 : 0.6; return; }
+  if (car.kind === 'sub') { const on = nk || W.under; headL.forEach(L => (L.intensity = on ? 1500 : 0)); for (const m of car.lamps.head) if (!m.userData.broken) m.emissiveIntensity = on ? 3 : 0.6; if (car.inter) car.inter.accent.emissiveIntensity = 1.2; return; }
   const braking = v && v.brk > 0.1 && v.gear >= 0 && v.vLong > -0.5 || (v && v.gear < 0 && v.thr > 0.1 && v.vLong > 0.5);
   for (const m of car.lamps.head) if (!m.userData.broken) m.emissiveIntensity = nk === 1 ? 3.4 : nk ? 2.2 : 1.1;
   for (const m of car.lamps.tail) if (!m.userData.broken) m.emissiveIntensity = braking ? 4 : (nk === 1 ? 1.3 : nk ? 0.9 : 0.25);
@@ -428,13 +446,13 @@ let lastImpact = { lx: 0, lz: 0, t: 0 };
 // ---- damage model: slow knocks never dent; harder hits dent more; repeated hits in one area add up gradually
 const V0 = 5.2, DMAX = 0.55; // m/s (about 19 km/h) and deepest dent (m)
 const depthOf = (E) => DMAX * (1 - Math.exp(-Math.max(0, E - 14) / 170));
-function zoneOf(car, P) { const fz = P.z / (car.dims.L / 2), fx = P.x / (car.dims.W / 2); return Math.abs(fz) * 1.15 >= Math.abs(fx) ? (fz > 0 ? 'front' : 'rear') : (fx > 0 ? 'left' : 'right'); }
+function zoneOf(car, P, D) { if (D && D.y < -0.5) return 'top'; const fz = P.z / (car.dims.L / 2), fx = P.x / (car.dims.W / 2); return Math.abs(fz) * 1.15 >= Math.abs(fx) ? (fz > 0 ? 'front' : 'rear') : (fx > 0 ? 'left' : 'right'); }
 function applyHit(car, P, D, v) {
-  if (v <= V0) return null; const E = (v - V0) ** 2; const z = zoneOf(car, P); const dz = car.dmgE || (car.dmgE = { front: 0, rear: 0, left: 0, right: 0 });
+  if (v <= V0) return null; const E = (v - V0) ** 2; const z = zoneOf(car, P, D); const dz = car.dmgE || (car.dmgE = { front: 0, rear: 0, left: 0, right: 0, top: 0 }); if (dz.top === undefined) dz.top = 0;
   const before = depthOf(dz[z]); dz[z] += E; const after = depthOf(dz[z]); const inc = after - before; if (after <= 0) return null;
-  const R = 0.36 + after * 1.1 + Math.min(0.35, Math.sqrt(E) * 0.025);
+  const R = (z === 'top' ? 0.75 : 0.36) + after * 1.1 + Math.min(0.35, Math.sqrt(E) * 0.025);
   car.deformAt(P, D, inc > 0.002 ? inc : 0, R, after);
-  const dm = car.damage; dm[z] = after / DMAX; dm.total = Math.min(1, (dm.front + dm.rear + dm.left + dm.right) / 2.2);
+  const dm = car.damage; dm[z] = after / DMAX; dm.total = Math.min(1, (dm.front + dm.rear + dm.left + dm.right + (dm.top || 0)) / 2.2);
   return { P: [P.x, P.y, P.z], D: [D.x, D.y, D.z], s: inc > 0.002 ? inc : 0, R, t: after, z, n: dm[z] };
 }
 function hitStatic(obj, e, v) {
@@ -451,14 +469,14 @@ function handleEvents() {
       if (e.col && e.col.obj) hitStatic(e.col.obj, e, e.v);
       if (e.v > 2.5) audio.crash(e.v, e.kind); else audio.thud(e.v);
       W.shake = Math.min(1.4, W.shake + e.v / 18); lastImpact = { lx: e.lx || 0, lz: e.lz || 0, t: 0.4 };
-      const n = Math.min(60, e.v * 3 | 0); for (let i = 0; i < n; i++) sparks.spawn(e.x, v.y - v.wr + 0.45, e.z, (e.nx || 0) * 4 + (Math.random() - 0.5) * 8, Math.random() * 5, (e.nz || 0) * 4 + (Math.random() - 0.5) * 8, 0.08, 0, 0.3 + Math.random() * 0.4, 1, 0.65, 0.25, 1, 0.5, 9.8);
+      const wet = car.kind === 'boat' || car.kind === 'sub'; const n = wet ? 0 : Math.min(60, e.v * 3 | 0); if (wet) for (let i = 0; i < 24; i++) smoke.spawn(e.x, v.y + 0.4, e.z, (e.nx || 0) * 3 + (Math.random() - 0.5) * 4, 1 + Math.random() * 3, (e.nz || 0) * 3 + (Math.random() - 0.5) * 4, 0.3, 1.8, 1 + Math.random(), 0.95, 0.97, 1, 0.5); for (let i = 0; i < n; i++) sparks.spawn(e.x, v.y - v.wr + 0.45, e.z, (e.nx || 0) * 4 + (Math.random() - 0.5) * 8, Math.random() * 5, (e.nz || 0) * 4 + (Math.random() - 0.5) * 8, 0.08, 0, 0.3 + Math.random() * 0.4, 1, 0.65, 0.25, 1, 0.5, 9.8);
       if (e.v > 3) for (let i = 0; i < 6; i++) smoke.spawn(e.x, v.y - v.wr + 0.5, e.z, (Math.random() - 0.5) * 2, 0.6, (Math.random() - 0.5) * 2, 0.6, 1.6, 1.2, 0.55, 0.55, 0.55, 0.45);
-      if (e.v > 14) toast('쾅!', 700);
-    } else if (e.t === 'shift') audio.shift(e.up);
+      if (e.v > 14 && !e.quiet) toast('쾅!', 700);
+    } else if (e.t === 'splash') { audio.thud(Math.min(8, e.v)); W.shake = Math.min(1, W.shake + e.v / 20); for (let i = 0; i < 40; i++) { const a = Math.random() * 6.283, r = 0.5 + Math.random() * 2; smoke.spawn(v.x + Math.cos(a) * r, v.y, v.z + Math.sin(a) * r, Math.cos(a) * 3, 1.5 + Math.random() * 3, Math.sin(a) * 3, 0.3, 2.2, 1.1 + Math.random() * 0.6, 0.96, 0.98, 1, 0.6); } }
+    else if (e.t === 'shift') audio.shift(e.up);
     else if (e.t === 'prop') audio.thud(e.v + 3);
-    else if (e.t === 'loop' && e.done) toast('루프 성공!', 1500);
+    else if (e.t === 'loop' && e.done) { toast('루프 성공!', 1500); addCoins(50); }
     else if (e.t === 'planecrash') toast('추락했어요! 다시하기를 누르면 처음 자리로 돌아가요', 2600);
-    else if (e.t === 'loopfail') toast('속도가 부족했어요 · 시속 90km 이상으로 진입하세요', 2600);
   }
 }
 function heliDust(dt) {
@@ -470,6 +488,7 @@ function heliDust(dt) {
 function particlesAndSkids(dt) {
   const v = W.veh, car = W.car;
   if (isHeli()) heliDust(dt);
+  else if (isBoat() || isSub()) waterFx(dt);
   else if (!isPlane()) {
     const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw); const two = car.kind === 'bike' || car.kind === 'bicycle'; const nW = two ? 2 : 4; const idx = two ? [0, 2] : [0, 1, 2, 3];
     for (let j = 0; j < 4; j++) {
@@ -490,6 +509,21 @@ function particlesAndSkids(dt) {
   smoke.update(dt); sparks.update(dt);
   const sc = innerHeight * pixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(W.cam.fov / 2))); smoke.mat.uniforms.scale.value = sc; sparks.mat.uniforms.scale.value = sc;
 }
+function waterFx(dt) {
+  const v = W.veh, car = W.car, d = car.dims; const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw); const wl = W.map.water ? W.map.water(v.x, v.z) : null; if (wl === null) return;
+  if (v instanceof Sub) { // bubbles from the thrusters, a wake when cruising on the surface
+    const n = dt * (6 + Math.abs(v.thr) * 40); for (let i = 0; i < n; i++) { if (Math.random() > n - i) break; const back = -d.L * 0.52; const bx = v.x + sy * back + (Math.random() - 0.5) * 0.6, bz = v.z + cy * back + (Math.random() - 0.5) * 0.6, by = v.y + 1.4 + (Math.random() - 0.5) * 0.6;
+      if (by < wl - 0.3) smoke.spawn(bx, by, bz, (Math.random() - 0.5) * 0.4 - v.vx * 0.2, 0.8 + Math.random() * 0.9, (Math.random() - 0.5) * 0.4 - v.vz * 0.2, 0.08, 0.26, 2.2 + Math.random() * 1.5, 0.85, 0.95, 1, 0.55); }
+    if (v.surfaced && v.speed > 1.5 && Math.random() < dt * 20) smoke.spawn(v.x + sy * d.L * 0.5, wl + 0.1, v.z + cy * d.L * 0.5, (Math.random() - 0.5) * 2, 0.6, (Math.random() - 0.5) * 2, 0.4, 2.2, 1.4, 0.95, 0.97, 1, 0.5);
+    return;
+  }
+  const sp = v.speed; if (sp < 1.2 && Math.abs(v.thr) < 0.1) return; const jet = !!car.spec.jet; const air = v.jump > 0;
+  // bow spray (both sides), stern wash and a rooster tail at speed
+  const n = air ? 0 : dt * clamp(sp * 4, 0, 90); for (let i = 0; i < n; i++) { if (Math.random() > n - i) break; const s = Math.random() < 0.5 ? 1 : -1; const lz = d.L * (jet ? 0.15 : 0.22), lx = s * d.W * 0.5; const px = v.x + cy * lx + sy * lz, pz = v.z - sy * lx + cy * lz; const out = 1.5 + sp * 0.12;
+    smoke.spawn(px, wl + 0.15, pz, cy * s * out + v.vx * 0.35, 0.8 + sp * 0.06 + Math.random(), -sy * s * out + v.vz * 0.35, 0.25, 1.6 + sp * 0.04, 0.7 + Math.random() * 0.5, 0.96, 0.98, 1, 0.55); }
+  const m2 = air ? 0 : dt * clamp(4 + sp * 3 + Math.max(0, v.thr) * 30, 0, 90); for (let i = 0; i < m2; i++) { if (Math.random() > m2 - i) break; const lz = -d.L * 0.5 - 0.3, lx = (Math.random() - 0.5) * d.W * 0.6; const px = v.x + cy * lx + sy * lz, pz = v.z - sy * lx + cy * lz; const tail = sp > 10 ? 1 : 0;
+    smoke.spawn(px, wl + 0.1, pz, -sy * (1 + sp * 0.25 * tail) + (Math.random() - 0.5) * 1.5, 0.4 + tail * (1.5 + Math.random() * 2.5), -cy * (1 + sp * 0.25 * tail) + (Math.random() - 0.5) * 1.5, 0.4, 2.8 + sp * 0.05, 1.6 + Math.random() * 1.6, 0.93, 0.96, 0.98, 0.42); }
+}
 audio.onPop = null;
 function updateCarVisual(dt) {
   const v = W.veh, car = W.car;
@@ -509,12 +543,12 @@ function drawCluster() {
   const dial = (cx, val, max, label, red) => { const R = 78; const a0 = Math.PI * 0.8, a1 = Math.PI * 2.2; ctx.lineCap = 'round'; ctx.lineWidth = 6; ctx.strokeStyle = '#1b2028'; ctx.beginPath(); ctx.arc(cx, 100, R, a0, a1); ctx.stroke(); const f = clamp(val / max, 0, 1); const col = red && f > red ? '#ff3030' : acc;
     ctx.globalAlpha = 0.25; ctx.lineWidth = 14; ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(cx, 100, R, a0, a0 + (a1 - a0) * f); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, 100, R, a0, a0 + (a1 - a0) * f); ctx.stroke();
     ctx.fillStyle = '#8b94a1'; ctx.font = '600 15px Rajdhani,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, cx, 160); };
-  const plane = kind === 'plane', heli = kind === 'heli' || plane, bic = kind === 'bicycle';
-  dial(90, v.kmh, heli ? 280 : Math.ceil(sp.top / 20) * 20 + 20, 'km/h');
-  if (heli) dial(w - 90, v.alt, 300, 'ALT m'); else if (bic) dial(w - 90, v.rpm, 140, 'RPM'); else dial(w - 90, v.rpm, sp.ev ? sp.redline : sp.redline * 1.05, sp.ev ? 'kW' : 'x1000 rpm', sp.ev ? 0 : 0.92);
+  const plane = kind === 'plane', sub = kind === 'sub', heli = kind === 'heli' || plane || sub, bic = kind === 'bicycle';
+  dial(90, v.kmh, sub ? 40 : heli ? 280 : Math.ceil(sp.top / 20) * 20 + 20, 'km/h');
+  if (heli) dial(w - 90, v.alt, sub ? 30 : 300, sub ? '수심 m' : 'ALT m'); else if (bic) dial(w - 90, v.rpm, 140, 'RPM'); else dial(w - 90, v.rpm, sp.ev ? sp.redline : sp.redline * 1.05, sp.ev ? 'kW' : 'x1000 rpm', sp.ev ? 0 : 0.92);
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 52px Rajdhani,sans-serif'; ctx.fillText(Math.round(v.kmh), 90, 118); ctx.font = '700 40px Rajdhani,sans-serif';
   ctx.fillText(heli ? Math.round(v.alt) : bic ? Math.round(v.rpm) : sp.ev ? Math.round(Math.abs(v.thr) * sp.hp * 0.745) : (v.rpm / 1000).toFixed(1), w - 90, 114);
-  if (heli) { ctx.font = '700 44px Rajdhani,sans-serif'; ctx.fillStyle = v.stall ? '#ff3b2f' : acc; ctx.fillText(Math.round((plane ? v.throttle : v.rotor) * 100) + '%', w / 2, 100); ctx.font = '600 15px sans-serif'; ctx.fillStyle = v.stall ? '#ff3b2f' : '#8b94a1'; ctx.fillText(plane ? (v.stall ? 'STALL' : 'THROTTLE') : 'ROTOR', w / 2, 128); }
+  if (heli) { ctx.font = '700 44px Rajdhani,sans-serif'; ctx.fillStyle = v.stall ? '#ff3b2f' : acc; ctx.fillText(Math.round((plane ? v.throttle : v.rotor) * 100) + '%', w / 2, 100); ctx.font = '600 15px sans-serif'; ctx.fillStyle = v.stall ? '#ff3b2f' : '#8b94a1'; ctx.fillText(plane ? (v.stall ? 'STALL' : 'THROTTLE') : sub ? 'THRUST' : 'ROTOR', w / 2, 128); }
   else if (bic) { ctx.font = '700 46px Rajdhani,sans-serif'; ctx.fillStyle = acc; ctx.fillText(Math.round(clamp(v.thr, 0, 1) * sp.pedal.P) + 'W', w / 2, 104); }
   else { ctx.font = '700 70px Rajdhani,sans-serif'; ctx.fillStyle = v.gear < 0 ? '#ffb020' : acc; ctx.fillText(v.gear < 0 ? 'R' : sp.ev ? 'D' : v.gear, w / 2, 112); }
   ctx.font = '500 14px sans-serif'; ctx.fillStyle = '#6d7684'; ctx.fillText(new Date().toTimeString().slice(0, 5) + '  ·  ' + (W.map.id === 'snow' ? '-6°C' : W.map.id === 'desert' ? '34°C' : '18°C'), w / 2, 170);
@@ -536,7 +570,7 @@ let lapTxt = '', lapTick = 0;
 function lapUpdate(dt) {
   const L = W.lap; if (!L) return; const P = W.map.track.P; const sfI = W.map.track.sfI; L.t += dt; const nr = P.nearest(W.veh.x, W.veh.z, 1); if (!nr) return; const i = nr.i; const n = P.n;
   if (Math.abs(i - (sfI + n / 2) % n) < 40) L.half = true;
-  if (L.idx >= 0 && L.idx < sfI && i >= sfI && i - L.idx < 30) { if (L.started && L.half) { L.last = L.t; if (!L.best || L.t < L.best) { L.best = L.t; toast('베스트 랩 ' + fmt(L.t), 2200); } else toast('랩 ' + fmt(L.t), 1800); L.n++; } L.t = 0; L.started = true; L.half = false; }
+  if (L.idx >= 0 && L.idx < sfI && i >= sfI && i - L.idx < 30) { if (L.started && L.half) { addCoins(100, '한 바퀴'); L.last = L.t; if (!L.best || L.t < L.best) { L.best = L.t; toast('베스트 랩 ' + fmt(L.t), 2200); } else toast('랩 ' + fmt(L.t), 1800); L.n++; } L.t = 0; L.started = true; L.half = false; }
   L.idx = i;
   if (++lapTick % 6 === 0) { const t = `<span>랩</span>${L.started ? fmt(L.t).slice(0, -2) : '--:--.-'} <span>베스트</span>${L.best ? fmt(L.best) : '--:--.---'}`; if (t !== lapTxt) { lapTxt = t; $('lap').innerHTML = t; } }
 }
@@ -554,6 +588,8 @@ const SPD = { cx: 300, cy: 196, R: 150, a0: Math.PI * 0.85, a1: Math.PI * 2.15 }
 function speedoCfg(sp, kind) {
   if (kind === 'heli') return { max: 300, step: 10, major: 50, band: '#40ff90', red: 0, L: 'm/s', Rl: 'ALT m' };
   if (kind === 'plane') return { max: 300, step: 10, major: 50, band: '#40c8ff', red: 0, L: 'm/s', Rl: 'ALT m' };
+  if (kind === 'sub') return { max: 40, step: 5, major: 10, band: '#40c8ff', red: 0, L: 'm/s', Rl: '수심 m' };
+  if (kind === 'boat') return { max: Math.ceil(sp.top / 40) * 40 + 20, step: 10, major: 40, band: '#40c8ff', red: 0.92 / 1.05, L: 'x1000rpm', Rl: 'GEAR' };
   if (kind === 'bicycle') return { max: 70, step: 5, major: 10, band: '#29e0ff', red: 0, L: 'W', Rl: 'RPM' };
   return { max: Math.ceil(sp.top / 40) * 40 + 20, step: 10, major: 40, band: sp.ev ? '#29e0ff' : null, red: sp.ev ? 0 : 0.92 / 1.05, L: sp.ev ? 'kW' : 'x1000rpm', Rl: 'GEAR' };
 }
@@ -563,58 +599,67 @@ function drawSpeedoStatic(cfg) {
   if (cfg.red) { c.strokeStyle = 'rgba(255,59,47,.35)'; c.beginPath(); c.arc(cx, cy, R - 34, SA(cfg.red), SA(1)); c.stroke(); }
   c.lineCap = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (let s = 0; s <= cfg.max; s += cfg.step) { const a = SA(s / cfg.max); const major = s % cfg.major === 0; const r0 = major ? R - 16 : R - 9; c.strokeStyle = major ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.4)'; c.lineWidth = major ? 4 : 2; c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke();
-    if (major) { c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '600 20px Rajdhani,sans-serif'; c.fillText(s, cx + Math.cos(a) * (R - 56), cy + Math.sin(a) * (R - 56)); } }
-  c.textBaseline = 'alphabetic'; c.font = '600 20px Rajdhani,sans-serif'; c.fillStyle = 'rgba(255,255,255,.55)'; c.fillText('km/h', cx, cy + 128);
+    if (major && !SPD.small) { c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '600 20px Rajdhani,sans-serif'; c.fillText(s, cx + Math.cos(a) * (R - 56), cy + Math.sin(a) * (R - 56)); } }
+  if (SPD.small) return; c.textBaseline = 'alphabetic'; c.font = '600 20px Rajdhani,sans-serif'; c.fillStyle = 'rgba(255,255,255,.55)'; c.fillText('km/h', cx, cy + 128);
   c.font = '600 16px Rajdhani,sans-serif'; c.fillStyle = 'rgba(255,255,255,.5)'; c.textAlign = 'left'; c.fillText(cfg.Rl, cx + 90, cy + 116); c.textAlign = 'right'; c.fillText(cfg.L, cx - 84, cy + 116);
 }
 function drawSpeedo(v, sp, kind) {
-  const plane = kind === 'plane', heli = kind === 'heli' || plane, bic = kind === 'bicycle'; const cfg = speedoCfg(sp, kind);
+  const plane = kind === 'plane', heli = kind === 'heli' || plane || kind === 'sub', bic = kind === 'bicycle'; const cfg = speedoCfg(sp, kind);
   const band = plane ? v.throttle : heli ? v.rotor : bic ? clamp(v.rpm / 140, 0, 1) : clamp(v.rpm / (sp.ev ? sp.redline : sp.redline * 1.05), 0, 1);
   const lv = heli ? (v.vy >= 0 ? '+' : '') + Math.max(-99, Math.min(99, v.vy)).toFixed(1) : bic ? String(Math.round(clamp(v.thr, 0, 1) * sp.pedal.P)) : sp.ev ? String(Math.round(clamp(v.thr, 0, 1) * sp.hp * 0.745)) : (v.rpm / 1000).toFixed(1);
   const rv = heli ? String(Math.round(v.alt)) : bic ? String(Math.round(v.rpm)) : v.gear < 0 ? 'R' : sp.ev ? 'D' : String(v.gear);
   const kmh = Math.round(v.kmh); const sig = kmh + '|' + Math.round(band * 150) + '|' + lv + '|' + rv + '|' + S.assist + '|' + Math.round(clamp(v.kmh / cfg.max, 0, 1) * 400);
   if (sig === spdSig) return; spdSig = sig;
-  const key = kind + '|' + sp.id; if (key !== spdKey) { spdKey = key; drawSpeedoStatic(cfg); }
+  const small = $('speedo').clientWidth < 130; const key = kind + '|' + sp.id + '|' + small; if (key !== spdKey) { spdKey = key; SPD.small = small; drawSpeedoStatic(cfg); }
   const c = sctx, { cx, cy, R } = SPD; c.clearRect(0, 0, 600, 340); c.drawImage(spdStatic, 0, 0);
   c.lineCap = 'butt'; let col = cfg.band; if (!col) { const gr = c.createLinearGradient(cx - R, 0, cx + R, 0); gr.addColorStop(0, '#ffd27a'); gr.addColorStop(0.6, '#ff9a2e'); gr.addColorStop(1, '#ff3b2f'); col = gr; }
   if (band > 0.003) { c.strokeStyle = col; c.globalAlpha = 0.25; c.lineWidth = 22; c.beginPath(); c.arc(cx, cy, R - 34, SA(0), SA(band)); c.stroke(); c.globalAlpha = 1; c.lineWidth = 12; c.beginPath(); c.arc(cx, cy, R - 34, SA(0), SA(band)); c.stroke(); }
   const a = SA(clamp(v.kmh / cfg.max, 0, 1)); c.lineCap = 'round'; c.strokeStyle = 'rgba(255,59,47,.28)'; c.lineWidth = 12; c.beginPath(); c.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20); c.lineTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4)); c.stroke();
   c.strokeStyle = '#ff3b2f'; c.lineWidth = 5; c.beginPath(); c.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20); c.lineTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4)); c.stroke();
   c.fillStyle = '#1b1e24'; c.beginPath(); c.arc(cx, cy, 18, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.3)'; c.lineWidth = 2; c.stroke();
-  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#fff'; c.font = '700 74px Rajdhani,sans-serif'; c.fillText(String(kmh), cx, cy + 102);
-  c.font = '700 40px Rajdhani,sans-serif'; c.fillStyle = rv === 'R' ? '#ffb020' : '#fff'; c.textAlign = 'left'; c.fillText(rv, cx + 92, cy + 96);
-  c.textAlign = 'right'; c.font = '700 26px Rajdhani,sans-serif'; c.fillStyle = 'rgba(255,255,255,.9)'; c.fillText(lv, cx - 92, cy + 96);
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#fff'; c.font = SPD.small ? '700 112px Rajdhani,sans-serif' : '700 74px Rajdhani,sans-serif'; c.fillText(String(kmh), cx, cy + (SPD.small ? 118 : 102));
+  c.font = SPD.small ? '700 64px Rajdhani,sans-serif' : '700 40px Rajdhani,sans-serif'; c.fillStyle = rv === 'R' ? '#ffb020' : '#fff'; c.textAlign = 'left'; c.fillText(rv, cx + (SPD.small ? 112 : 92), cy + (SPD.small ? 114 : 96));
+  if (!SPD.small) { c.textAlign = 'right'; c.font = '700 26px Rajdhani,sans-serif'; c.fillStyle = 'rgba(255,255,255,.9)'; c.fillText(lv, cx - 92, cy + 96); }
   if (S.assist === 'off' && !heli && !bic) { c.textAlign = 'center'; c.fillStyle = '#ffb020'; c.font = '700 16px Rajdhani,sans-serif'; c.fillText('TCS OFF', cx, cy - 40); }
+}
+const UWC = [new THREE.Color(0x1d7d8f), new THREE.Color(0x04222e), new THREE.Color(0x02090f)], uwTmp = new THREE.Color(), uwBg = new THREE.Color();
+function underwater() {
+  const map = W.map, c = W.cam.position, f = W.scene.fog; const wl = map.water ? map.water(c.x, c.z) : null; const u = wl !== null && c.y < wl - 0.06;
+  if (u !== !!W.under) { W.under = u; $('uw').classList.toggle('on', u); if (audio.ctx) audio.setUnder(u); const night = S.tod === 'night'; sky.visible = !u && !night; nightDome.visible = stars.visible = moon.visible = !u && night; W.scene.background = u ? uwBg : null; if (f && !u) { f.color.set(map.fog[S.tod]); f.density = map.fogDen * (night ? 1.25 : 1); } }
+  if (u && f) { const k = clamp((wl - c.y) / 28, 0, 1); uwTmp.copy(UWC[0]).lerp(UWC[1], k); if (S.tod !== 'day') uwTmp.lerp(UWC[2], S.tod === 'night' ? 0.85 : 0.4); f.color.copy(uwTmp); uwBg.copy(uwTmp); f.density = 0.028 + k * 0.03; $('uw').style.setProperty('--uwk', k.toFixed(2)); }
 }
 let fpsAcc = 0, fpsN = 0;
 function driveUpdate(dt) {
   const v = W.veh, map = W.map; W.time += dt; const heli = isHeli();
-  readInput(dt); v.assist = S.assist === 'on';
-  v.update(dt, inp, map, map.props); updateProps(map.props, map, dt);
+  readInput(dt); v.assist = S.assist === 'on'; if (W.hold) { inp.throttle = 0; inp.brake = 0; inp.handbrake = true; inp.steer = 0; inp.joyX = inp.joyY = 0; inp.up = inp.down = false; }
+  if (map.setLoad) map.setLoad(v.x, v.z, v.m || 1500, v.speed || 0, dt);
+  v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
   handleEvents(); map.update && map.update(dt, W.time);
   updateCarVisual(dt); updateCarLights(); particlesAndSkids(dt);
-  placeCamera(false, dt);
+  placeCamera(false, dt); underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
   const cp = W.car.root.position; sun.position.copy(cp).addScaledVector(sunDir, 180); sun.target.position.copy(cp);
   if (W.beaconMat) { const on = S.tod === 'night' && (W.time % 1.4) < 0.25; W.beaconMat.color.setRGB(on ? 1 : 0.3, on ? 0.1 : 0.02, on ? 0.08 : 0.02); }
   if (snowPts.visible) { const p = snowPts.geometry.attributes.position; const a = p.array; const c = W.cam.position; for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (1.4 + (i % 7) * 0.12); a[i] += dt * 0.6; if (a[i + 1] < c.y - 15) a[i + 1] += 40; let dx = a[i] - c.x, dz = a[i + 2] - c.z; if (dx > 40) a[i] -= 80; else if (dx < -40) a[i] += 80; if (dz > 40) a[i + 2] -= 80; else if (dz < -40) a[i + 2] += 80; if (a[i + 1] > c.y + 25) a[i + 1] -= 40; } p.needsUpdate = true; }
-  const surf = v.wheels[3] && v.wheels[3].surf ? v.wheels[3].surf.type : 'asphalt'; const air = heli || v instanceof Plane;
+  const surf = v.wheels[3] && v.wheels[3].surf ? v.wheels[3].surf.type : 'asphalt'; const air = heli || v instanceof Plane || v instanceof Sub;
   audio.update({ rpm: v.rpm, thr: v.thr, speed: v.speed, skid: air ? 0 : v.skid, surf: air ? 'asphalt' : surf, boost: v.boost, scrape: v.scrape, fp: S.cam === 'first', horn: inp.horn, siren: !!W.siren }, dt);
-  lapUpdate(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt);
+  lapUpdate(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt); raceUpdate(dt); coinTick(dt);
   if (S.cam === 'first' && W.car.inter) { if (clusterTick % 3 === 0) drawCluster(); if (clusterTick % 20 === 1) drawScreen(); }
   if (W.mirror && S.cam === 'first' && Q().mirror) { W.mirror.n++; if (W.mirror.n % 3 === 0) { const mc = W.mirror.cam; tmpV.copy(W.car.inter.mirrorPos); tmpV.y += 0.02; W.car.root.localToWorld(tmpV); mc.position.copy(tmpV); W.car.root.getWorldQuaternion(tmpQ); mc.quaternion.copy(tmpQ); mc.rotateX(-0.03); W.car.inter.mirrorMesh.visible = false; renderer.setRenderTarget(W.mirror.rt); renderer.render(W.scene, mc); renderer.setRenderTarget(null); W.car.inter.mirrorMesh.visible = true; if (W.car.inter.mirrorMat.map !== W.mirror.rt.texture) { W.car.inter.mirrorMat.map = W.mirror.rt.texture; W.car.inter.mirrorMat.color.set(0xffffff); W.car.inter.mirrorMat.needsUpdate = true; } } }
-  if (S.fps === 'on') { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS · ' + Math.round(v.kmh) + 'km/h' + (air ? ' · ' + Math.round(v.alt) + 'm' : ''); fpsAcc = 0; fpsN = 0; } }
+  if (S.fps === 'on') { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS · ' + Math.round(v.kmh) + 'km/h' + (air ? ' · ' + Math.round(v.alt) + 'm' : '') + (W.under ? ' · 수중' : ''); fpsAcc = 0; fpsN = 0; } }
 }
 
 // ------------------------------------------------------------------ UI
 let mode = 'boot';
 function show(m) {
-  mode = m; $('garage').classList.toggle('hidden', m !== 'garage'); $('mapsel').classList.toggle('hidden', m !== 'mapsel'); $('loading').classList.toggle('hidden', m !== 'loading'); $('hud').classList.toggle('hidden', m !== 'drive');
+  mode = m; if (m !== 'drive' && W.under) { W.under = false; W.scene.background = null; sky.visible = S.tod !== 'night'; nightDome.visible = stars.visible = moon.visible = S.tod === 'night'; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false); } $('garage').classList.toggle('hidden', m !== 'garage'); $('mapsel').classList.toggle('hidden', m !== 'mapsel'); $('home').classList.toggle('hidden', m !== 'home'); $('lobby').classList.toggle('hidden', m !== 'lobby'); $('loading').classList.toggle('hidden', m !== 'loading'); $('hud').classList.toggle('hidden', m !== 'drive');
   if (m !== 'drive' && m !== 'loading' && audio.ctx) { W.siren = false; try { audio.update({ rpm: 0, thr: 0, speed: 0, skid: 0, surf: 'asphalt', boost: 0, scrape: 0, fp: false, horn: false, siren: false }, 0.016); } catch (_) { } audio.stopEngine(); }
-  if (m === 'garage' || m === 'mapsel') { frameStage(); idlePrebuild(); if (m === 'garage') { const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
+  if (m !== 'drive') { $('raceHud').classList.add('hidden'); $('rMap').classList.add('hidden'); $('cdown').classList.add('hidden'); $('rWait').classList.add('hidden'); }
+  if (SHOWM.has(m)) { frameStage(); idlePrebuild(); renderCoins(); if (m === 'garage') { const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
   checkRotate();
 }
 function backToShowroom(m) { closeMenu(); detachLights(); show(m); garageCar(); if (m === 'mapsel') renderCards(); }
-let toastT = null; function toast(t, ms = 1200) { const el = $('toast'); if (!t) return; el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
+let toastT = null; function toast() { } // captions are switched off completely
+function toastOld(t, ms = 1200) { const el = $('toast'); if (!t) return; el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
 const DRIVE_KO = { RWD: '후륜구동', AWD: '사륜구동', FWD: '전륜구동' };
 const ICON = {
   coupe: '<path d="M3 25c1-6 7-8 15-10l12-5c7-2 14 0 20 5 5 1 7 4 7 10z"/>', sedan: '<path d="M3 25l1-6c6-2 10-3 14-4l7-6h15l8 6c6 1 9 3 9 10z"/>',
@@ -623,8 +668,9 @@ const ICON = {
   monster: '<path d="M8 17l2-6 8-1 4-6h18l6 6 6 1v6z"/>',
 };
 const WHEELS = { def: [[15, 26, 5], [45, 26, 5]], bus: [[13, 28, 5], [47, 28, 5]], formula: [[11, 23, 6.5], [49, 23, 6.5]], monster: [[15, 25, 9], [45, 25, 9]] };
-const ICON_OF = { gt: 'coupe', hyper: 'coupe', muscle: 'coupe', retro: 'coupe', hatch: 'sedan', sedan: 'sedan', taxi: 'sedan', police: 'sedan', ev: 'sedan', suv: 'suv', pickup: 'pickup', van: 'van', bus: 'bus', formula: 'formula', monster: 'monster' };
+const ICON_OF = { ambulance: 'van', gt: 'coupe', hyper: 'coupe', muscle: 'coupe', retro: 'coupe', hatch: 'sedan', sedan: 'sedan', taxi: 'sedan', police: 'sedan', ev: 'sedan', suv: 'suv', pickup: 'pickup', van: 'van', bus: 'bus', formula: 'formula', monster: 'monster' };
 function iconSvg(sp) {
+  const V4I = {'excavator': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M4 24h30a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8z" opacity=".55"/><path d="M8 14h14v-6h8l2 6v8H8z"/><path d="M24 9h5l1 5h-6z" fill="#0b0c0f" opacity=".6"/><path d="M30 13l14-9 3 2-12 10z"/><path d="M44 4l10 8-2 3-9-7z"/><path d="M50 13l6 2-1 6-7-2z"/></svg>', 'mixer': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M42 9h9l5 7v8H42z"/><path d="M45 11h5l3 5h-8z" fill="#0b0c0f" opacity=".6"/><path d="M4 22l3-12c2-4 26-5 32 2v10z"/><path d="M10 10l6 12M18 9l6 13M26 9l6 13" stroke="#0b0c0f" stroke-width="2" opacity=".45"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'semi': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 6h38v17H2z"/><path d="M42 8h8l6 7v9H42z"/><path d="M44 10h5l4 5h-9z" fill="#0b0c0f" opacity=".6"/><circle cx="8" cy="27" r="4" fill="#0b0c0f"/><circle cx="8" cy="27" r="1.8"/><circle cx="17" cy="27" r="4" fill="#0b0c0f"/><circle cx="17" cy="27" r="1.8"/><circle cx="36" cy="27" r="4" fill="#0b0c0f"/><circle cx="36" cy="27" r="1.8"/><circle cx="51" cy="27" r="4" fill="#0b0c0f"/><circle cx="51" cy="27" r="1.8"/></svg>', 'forklift': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M14 4h3v16h-3zM40 4h3v20h-3z"/><path d="M14 4h26v2H14z"/><path d="M12 14h30v10H12z"/><path d="M8 16h6v8H8z"/><path d="M43 22h14v2H43zM43 12h3v12h-3z"/><circle cx="16" cy="27" r="4" fill="#0b0c0f"/><circle cx="16" cy="27" r="1.8"/><circle cx="36" cy="27" r="5" fill="#0b0c0f"/><circle cx="36" cy="27" r="2.2"/></svg>', 'firetruck': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 10h38v13H2z"/><path d="M40 9h10l6 7v8H40z"/><path d="M42 11h6l4 5h-10z" fill="#0b0c0f" opacity=".6"/><path d="M4 6h34v2H4zM4 3h34v2H4z"/><path d="M8 3v5M14 3v5M20 3v5M26 3v5M32 3v5" stroke="currentColor" stroke-width="1.4"/><path d="M44 6h6v3h-6z" fill="#ff3b2f"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'speedboat': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 18h48l8-4-6 10H8z"/><path d="M22 18l6-7h8l-3 7z" opacity=".7"/><path d="M4 14h3v4H4z"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'jetski': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 20h36l12-4-4 8H10z"/><path d="M18 20l4-5h12l4 5z" opacity=".75"/><circle cx="28" cy="6" r="3"/><path d="M26 9l-2 7h6l4-4 6-1" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'submarine': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 18c0-6 8-9 20-9h10c10 0 16 4 16 9s-6 9-16 9H22C12 27 6 24 6 18z"/><path d="M40 10a8 8 0 0 1 0 16" fill="#7fd8ff" opacity=".8"/><path d="M20 9l2-5h8l1 5z"/><path d="M2 14l5 4-5 4z"/><circle cx="16" cy="18" r="2" fill="#0b0c0f" opacity=".5"/><circle cx="24" cy="18" r="2" fill="#0b0c0f" opacity=".5"/></svg>'}; if (V4I[sp.id]) return V4I[sp.id];
   if (sp.kind === 'bike') return '<svg viewBox="0 0 60 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="24" r="7"/><circle cx="48" cy="24" r="7"/><path d="M12 24l10-9h14l6 4 6 5M22 15l4-6h8l8 7" /><path d="M26 9l10 2 6 8" fill="currentColor"/></svg>';
   if (sp.kind === 'bicycle') return '<svg viewBox="0 0 60 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="24" r="8"/><circle cx="48" cy="24" r="8"/><path d="M12 24h13l8-12H21zM25 24l-4-12M33 12l15 12M31 8h5M21 12l-1-3h-3"/></svg>';
   if (sp.id === 'plane') return '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 17c0-2 2-3 5-3h30l8 2c2 1 2 3 0 4l-8 2H11c-3 0-5-1-5-3zM4 11l5 6M24 6h10l-3 9h-4zM10 13l-4-5h4l4 5z"/><path d="M50 12v10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -635,35 +681,46 @@ function iconSvg(sp) {
   const k = ICON_OF[sp.id] || 'sedan'; const wh = WHEELS[k] || WHEELS.def;
   return `<svg viewBox="0 0 60 34" fill="currentColor">${ICON[k]}${wh.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0b0c0f"/><circle cx="${x}" cy="${y}" r="${r * 0.45}"/>`).join('')}</svg>`;
 }
-const visibleList = () => (S.cat === '전체' ? ALL : ALL.filter(c => c.cat === S.cat));
-function renderCats() { $('gCats').innerHTML = CATS.map(c => `<button data-c="${c}" aria-pressed="${c === S.cat}">${c}</button>`).join(''); }
+// every vehicle is always listed: the ones you own first, locked ones show their price and can be bought on the spot
+const ctxList = () => GCTX === 'shop' ? [...ALL].sort((a, b) => price(a) - price(b)) : [...ALL.filter(c => owns(c.id)), ...ALL.filter(c => !owns(c.id)).sort((a, b) => price(a) - price(b))].filter(c => GCTX !== 'lobby' || net.room.mode !== 'race' || raceOK(c));
+const visibleList = () => { const l = ctxList(); return S.cat === '전체' ? l : l.filter(c => c.cat === S.cat); };
+function renderCats() { const l = ctxList(); const cats = CATS.filter(c => c === '전체' || l.some(sp => sp.cat === c)); if (!cats.includes(S.cat)) S.cat = '전체'; $('gCats').innerHTML = cats.map(c => `<button data-c="${c}" aria-pressed="${c === S.cat}">${c}</button>`).join(''); const b = $('gCats').querySelector('[aria-pressed=true]'); if (b) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
 function renderPick() {
-  $('gPick').innerHTML = visibleList().map(sp => `<button data-id="${sp.id}" aria-pressed="${sp.id === S.carId}" title="${sp.name}">${iconSvg(sp)}<span>${sp.short || sp.name}</span></button>`).join('');
+  const vid = viewSpec().id; const shop = GCTX === 'shop';
+  $('gPick').innerHTML = visibleList().map(sp => { const own = owns(sp.id); return `<button data-id="${sp.id}" aria-pressed="${sp.id === vid}" title="${sp.name}" class="${!own ? 'locked' : ''}">${iconSvg(sp)}<span>${sp.short || sp.name}</span>${!own ? `<i class="lk">${COIN_SVG}${price(sp).toLocaleString()}</i>` : shop ? '<b class="own">✓</b>' : ''}</button>`; }).join('');
   const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
-function selectCar(id) { if (id === S.carId && garage.car) return; S.carId = id; save(); net.updateMe(myInfo()); for (const b of $('gPick').children) b.setAttribute('aria-pressed', b.dataset.id === id); const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); garageCar(); }
-function stepCar(d) { const list = visibleList(); const i = list.findIndex(c => c.id === S.carId); selectCar(list[(i + d + list.length) % list.length].id); }
-$('gCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.cat = b.dataset.c; save(); for (const x of $('gCats').children) x.setAttribute('aria-pressed', x === b); const list = visibleList(); renderPick(); if (!list.find(c => c.id === S.carId)) selectCar(list[0].id); });
+function selectCar(id) { if (id === viewSpec().id && garage.car) return; if (GCTX === 'shop' || !owns(id)) shopId = id; else { shopId = null; S.carId = id; save(); net.updateMe(myInfo()); } for (const b of $('gPick').children) b.setAttribute('aria-pressed', b.dataset.id === id); const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); garageCar(); }
+function stepCar(d) { const list = visibleList(); if (!list.length) return; const i = list.findIndex(c => c.id === viewSpec().id); selectCar(list[(i + d + list.length) % list.length].id); }
+$('gCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.cat = b.dataset.c; save(); for (const x of $('gCats').children) x.setAttribute('aria-pressed', x === b); const list = visibleList(); renderPick(); if (list.length && !list.find(c => c.id === viewSpec().id)) selectCar(list[0].id); });
 $('gPick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) selectCar(b.dataset.id); });
 function fillGarageUI() {
-  const sp = curSpec(); $('gCls').textContent = sp.cls; $('gName').textContent = sp.name; $('gDesc').textContent = sp.desc;
-  const specs = sp.kind === 'plane' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['이륙 속도', '약 110 km/h'], ['날개 길이', '11 m'], ['조종', '조이스틱 · 가속/감속']] : sp.kind === 'heli' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['최대이륙중량', sp.mass.toLocaleString() + ' kg'], ['로터', '4엽 메인 + 테일'], ['조종', '조이스틱 · 상승/하강']]
+  const sp = viewSpec(); $('gCls').textContent = sp.cls; $('gName').textContent = sp.name; $('gDesc').textContent = sp.desc; gPriceUI(sp);
+  const specs = sp.kind === 'boat' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['무게', sp.mass.toLocaleString() + ' kg'], ['추진', sp.drive], ['조작', '전진·후진 · 핸들']] : sp.kind === 'sub' ? [['추진', sp.engine], ['최고속도', sp.top + ' km/h'], ['잠수 깊이', '바다 바닥까지'], ['무게', sp.mass.toLocaleString() + ' kg'], ['조작', '조이스틱 · 상승/잠수']] : sp.kind === 'plane' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['이륙 속도', '약 110 km/h'], ['날개 길이', '11 m'], ['조종', '조이스틱 · 가속/감속']] : sp.kind === 'heli' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['최대이륙중량', sp.mass.toLocaleString() + ' kg'], ['로터', '4엽 메인 + 테일'], ['조종', '조이스틱 · 상승/하강']]
     : sp.kind === 'bicycle' ? [['동력', sp.engine], ['최고속도', '약 ' + sp.top + ' km/h'], ['무게', '자전거 8kg + 라이더'], ['구동', '체인 · 페달'], ['조작', '엑셀 = 페달 밟기']]
-      : [['엔진', sp.engine], ['최고출력', sp.hp + ' 마력'], ['최대토크', (sp.torque / 9.807).toFixed(1) + ' kg·m'], ['0→100 km/h', sp.z100 + '초'], ['최고속도', sp.top + ' km/h'], ['구동', DRIVE_KO[sp.drive] || sp.drive], [sp.kind === 'bike' ? '중량' : '공차중량', sp.mass.toLocaleString() + ' kg']];
+      : [['엔진', sp.engine], ['최고출력', sp.hp + ' 마력'], ['최대토크', (sp.torque / 9.807).toFixed(1) + ' kg·m'], [sp.top < 100 ? '구동 방식' : '0→100 km/h', sp.top < 100 ? (sp.tracked ? '무한궤도' : sp.rearSteer ? '뒷바퀴 조향' : sp.drive) : sp.z100 + '초'], ['최고속도', sp.top + ' km/h'], ['구동', DRIVE_KO[sp.drive] || sp.drive], [sp.kind === 'bike' ? '중량' : '공차중량', sp.mass.toLocaleString() + ' kg']];
   $('gSpecs').innerHTML = specs.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
-  const bars = sp.kind === 'plane' ? [['속도', 0.64], ['상승력', 0.55], ['기동성', 0.62], ['안정성', 0.85]] : sp.kind === 'heli' ? [['속도', 0.72], ['상승력', 0.8], ['기동성', 0.7], ['안정성', 0.75]] : sp.kind === 'bicycle' ? [['속도', 0.16], ['가속', 0.22], ['핸들링', 0.95], ['제동', 0.7]]
+  const bars = sp.kind === 'boat' ? [['속도', sp.top / 120], ['가속', sp.jet ? 0.85 : 0.7], ['선회', sp.jet ? 0.92 : 0.68], ['안정성', sp.jet ? 0.5 : 0.82]] : sp.kind === 'sub' ? [['속도', 0.24], ['잠수', 0.95], ['기동성', 0.5], ['안정성', 0.92]] : sp.kind === 'plane' ? [['속도', 0.64], ['상승력', 0.55], ['기동성', 0.62], ['안정성', 0.85]] : sp.kind === 'heli' ? [['속도', 0.72], ['상승력', 0.8], ['기동성', 0.7], ['안정성', 0.75]] : sp.kind === 'bicycle' ? [['속도', 0.16], ['가속', 0.22], ['핸들링', 0.95], ['제동', 0.7]]
     : [['속도', sp.top / 360], ['가속', clamp(1.7 / sp.z100, 0.2, 1)], ['핸들링', clamp(sp.grip / 1.3 * (1.25 - (sp.mass - 1400) / 2400), 0.2, 1)], ['제동', clamp(1.15 - (sp.mass - 1400) / 2200, 0.3, 1)]];
   $('gBars').innerHTML = bars.map(([a, f]) => `<div class="bar-row">${a}<span><i style="width:${Math.round(clamp(f, 0, 1) * 100)}%"></i></span></div>`).join('');
   const pi = S.paints[sp.id] ?? 0; $('gPaint').innerHTML = sp.paints.map((c, i) => `<button style="background:${c}" aria-label="색상 ${i + 1}" aria-pressed="${i === pi}" data-i="${i}"></button>`).join('');
 }
-$('gPaint').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const sp = curSpec(); S.paints[sp.id] = +b.dataset.i; save(); net.updateMe(myInfo()); if (garage.car && garage.car.spec === sp) garage.car.setPaint(sp.paints[+b.dataset.i]); for (const x of $('gPaint').children) x.setAttribute('aria-pressed', x === b); });
+$('gPaint').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const sp = viewSpec(); S.paints[sp.id] = +b.dataset.i; save(); net.updateMe(myInfo()); if (garage.car && garage.car.spec === sp) garage.car.setPaint(sp.paints[+b.dataset.i]); for (const x of $('gPaint').children) x.setAttribute('aria-pressed', x === b); });
 $('garage').addEventListener('pointerdown', () => idlePrebuild());
 $('gHide').onclick = () => { const g = $('garage'); g.classList.toggle('min'); $('gHide').setAttribute('aria-pressed', g.classList.contains('min')); setTimeout(frameStage, 280); };
-$('gRev').onclick = () => { audioOn(); audio.setCar(curSpec()); garage.rev = 3.2; };
-$('gGo').onclick = () => { audioOn(); audio.stopEngine(); garage.rev = 0; if (garage.car && garage.car.kind === 'heli') neutral(garage.car); show('mapsel'); renderCards(); };
-$('msBack').onclick = () => show('garage');
+$('gRev').onclick = () => { audioOn(); audio.setCar(viewSpec()); garage.rev = 3.2; };
+$('gGo').onclick = () => {
+  audioOn(); audio.stopEngine(); garage.rev = 0; if (garage.car && garage.car.kind === 'heli') neutral(garage.car);
+  { const sp = viewSpec(); if (!owns(sp.id) && S.coins < price(sp)) { toast('코인이 ' + (price(sp) - S.coins).toLocaleString() + '개 모자라요 · 달리면 모여요', 2000); return; } if (!owns(sp.id)) { openBuy(sp); return; } }
+  if (GCTX === 'shop') { const sp = viewSpec(); if (owns(sp.id)) { S.carId = sp.id; save(); renderPick(); fillGarageUI(); toast(sp.name + ' 골랐어요', 1200); return; } if (S.coins < price(sp)) { toast('코인이 ' + (price(sp) - S.coins).toLocaleString() + '개 모자라요 · 달리면 모여요', 2000); return; } openBuy(sp); return; }
+  if (GCTX === 'lobby') { net.updateMe(myInfo()); show('lobby'); garageCar(); renderLobby(); return; }
+  show('mapsel'); renderCards();
+};
+$('gBack').onclick = () => { audio.stopEngine(); garage.rev = 0; shopId = null; if (GCTX === 'lobby') { show('lobby'); garageCar(); renderLobby(); } else goHome(); };
+$('msBack').onclick = () => openGarage('single');
 $('msGo').onclick = () => startDrive();
 const ART = {
+  bridges: `<defs><linearGradient id="abr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ec5ea"/><stop offset="1" stop-color="#e2f1fb"/></linearGradient></defs><rect width="300" height="150" fill="url(#abr)"/><path d="M0 70 L60 60 L90 150 H0Z" fill="#6f8a5c"/><path d="M300 66 L230 58 L200 150 H300Z" fill="#6f8a5c"/><path d="M60 60 L105 150 H190 L230 58" fill="#8a7d6a"/><path d="M95 140 Q150 128 205 140 V150 H95Z" fill="#1f5a66"/><path d="M60 62 Q145 92 230 60" fill="none" stroke="#7a4f2c" stroke-width="4"/>${Array.from({ length: 12 }, (_, i) => { const x = 66 + i * 14; const y = 62 + 30 * (4 * ((x - 60) / 170) * (1 - (x - 60) / 170)); return `<path d="M${x} ${y} V${y - 14 + Math.abs(x - 145) * 0.15}" stroke="#2a2724" stroke-width="1"/>`; }).join('')}<path d="M60 26 Q145 62 230 24" fill="none" stroke="#2a2724" stroke-width="2"/><path d="M56 62 V22 M64 62 V22 M226 60 V20 M234 60 V20" stroke="#c23a2b" stroke-width="4"/><path d="M52 24 H68 M222 22 H238" stroke="#c23a2b" stroke-width="3"/>`,
   country: `<defs><linearGradient id="acn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c18a"/><stop offset=".6" stop-color="#fbe2b8"/><stop offset="1" stop-color="#e7d3a8"/></linearGradient></defs><rect width="300" height="150" fill="url(#acn)"/><path d="M0 78 Q60 40 120 66 T240 54 T300 62 V150 H0Z" fill="#6b8a55"/><path d="M0 92 Q80 76 160 88 T300 84 V150 H0Z" fill="#86a65e"/>${[0, 1, 2, 3].map(i => `<path d="M${10 + i * 70} ${112 + (i % 2) * 6} l60 -6 l4 20 l-60 6z" fill="#7fae4a" stroke="#c9b98a" stroke-width="2"/><path d="M${18 + i * 70} ${118 + (i % 2) * 6} l46 -4" stroke="#a8d46a" stroke-width="1.5" stroke-dasharray="2 3"/>`).join('')}<g transform="translate(196 70)"><rect x="-22" y="0" width="44" height="16" fill="#efe9dc"/><rect x="-22" y="0" width="44" height="16" fill="none" stroke="#6b4a2e" stroke-width="2"/><path d="M-34 2 Q-26 -2 -20 -12 H20 Q26 -2 34 2 Q22 -4 0 -4 Q-22 -4 -34 2Z" fill="#3b3f45"/><path d="M-18 -12 H18" stroke="#222" stroke-width="3"/></g><path d="M240 40 V96 M232 46 H248" stroke="#777" stroke-width="2.5"/><path d="M60 98 q60 -10 120 -6" stroke="#333" stroke-width="7" fill="none"/><path d="M60 98 q60 -10 120 -6" stroke="#e8b10e" stroke-width="1" fill="none" stroke-dasharray="5 4"/><circle cx="268" cy="102" r="6" fill="#f4f4f2"/><circle cx="280" cy="104" r="6" fill="#f4f4f2"/>`,
   harbor: `<defs><linearGradient id="ahb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2740"/><stop offset=".6" stop-color="#6d7fa0"/><stop offset="1" stop-color="#f0b48a"/></linearGradient></defs><rect width="300" height="150" fill="url(#ahb)"/><rect y="108" width="300" height="42" fill="#1c4e6a"/><path d="M0 108 H180 V150 H0Z" fill="#9b998f"/>${[0, 1, 2, 3, 4, 5].map(i => [0, 1, 2].map(j => `<rect x="${8 + i * 26}" y="${96 - j * 9}" width="24" height="8" fill="${['#c8432b', '#2b6cb0', '#2f855a', '#d69e2e', '#805ad5', '#dd6b20'][(i + j * 2) % 6]}"/>`).join('')).join('')}<path d="M196 108 V30 M214 108 V30 M186 34 H296 M196 52 L214 34" stroke="#c23a2b" stroke-width="4"/><rect x="200" y="24" width="14" height="10" fill="#eee"/><path d="M190 122 H300 V138 H200Z" fill="#1b2a3a"/><rect x="250" y="108" width="20" height="14" fill="#eee"/><rect x="214" y="113" width="30" height="9" fill="#2b6cb0"/><path d="M290 70 v30" stroke="#f4f4f4" stroke-width="5"/><circle cx="290" cy="68" r="3" fill="#ffe9a8"/>`,
   practice: `<defs><linearGradient id="ap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc4f5"/><stop offset="1" stop-color="#d9efff"/></linearGradient></defs><rect width="300" height="150" fill="url(#ap)"/><path d="M0 100 Q150 92 300 100 V150 H0Z" fill="#6a9a5a"/><rect y="104" width="300" height="46" fill="#7b8088"/><path d="M0 128 H300" stroke="#e9e9e9" stroke-width="1" opacity=".5"/><g transform="translate(205 64)"><circle r="34" fill="none" stroke="#1d5fb4" stroke-width="9"/><circle r="34" fill="none" stroke="#f2f2f2" stroke-width="2" stroke-dasharray="7 6"/><path d="M-44 44 V-40 M44 44 V-40 M-44 -40 H44" stroke="#9aa4ae" stroke-width="4"/><rect x="-30" y="-56" width="60" height="10" fill="#0d1b2e"/><text x="0" y="-48" font-size="8" fill="#29e0ff" text-anchor="middle" font-family="sans-serif" font-weight="700">LOOP</text></g><path d="M30 118 L92 92 L92 118Z" fill="#c8a06a"/><path d="M30 118 L92 92" stroke="#222" stroke-width="2" stroke-dasharray="6 6"/><path d="M60 80 q14 -16 30 -10" stroke="#ff3b2f" stroke-width="2" fill="none" stroke-dasharray="3 3"/><path d="M110 122 l4 -9 l4 9z M124 122 l4 -9 l4 9z M138 122 l4 -9 l4 9z" fill="#ff7a00"/>`,
@@ -678,23 +735,25 @@ const ART = {
   stunt: `<defs><linearGradient id="at" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ec2ff"/><stop offset="1" stop-color="#d4efff"/></linearGradient></defs><rect width="300" height="150" fill="url(#at)"/><rect y="96" width="300" height="54" fill="#6b7079"/><path d="M0 150 L0 112 Q60 70 120 112 L120 150Z" fill="#e8e8e8" opacity=".9"/><path d="M8 112 Q60 78 112 112" fill="none" stroke="#e33" stroke-width="4" stroke-dasharray="10 8"/><path d="M150 118 L220 82 L220 118Z" fill="#f2b400"/><path d="M150 118 L220 82" stroke="#222" stroke-width="3" stroke-dasharray="8 8"/>${[236, 248, 260, 242, 254, 248].map((x, i) => `<path d="M${x} ${118 - (i > 2 ? 10 : 0) - (i > 4 ? 10 : 0)} q4 -10 0 -14 q-4 4 0 14z" fill="#fff" stroke="#d22" stroke-width="1.5"/>`).join('')}${[60, 80, 170, 190, 280].map(x => `<path d="M${x} 140 l5 -12 l5 12z" fill="#ff7a00"/>`).join('')}<rect x="120" y="126" width="24" height="12" fill="#7b5a44"/><rect x="124" y="114" width="20" height="12" fill="#5a6b7a"/>`,
 };
 function renderCards() {
-  if (net.on && !net.host && net.room.map) S.mapId = net.room.map; const lock = net.on && !net.host && net.room.map;
-  $('cards').innerHTML = MAPS.map(m => `<button class="card" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${!!lock && m.id !== net.room.map}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`).join('');
+  const lock = false; const sea = SEA(curSpec());
+  if (sea && !lock && !WATER_MAPS.has(S.mapId)) { S.mapId = 'coast'; save(); }
+  $('cards').innerHTML = MAPS.map(m => `<button class="card" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${(!!lock && m.id !== net.room.map) || (sea && !m.water)}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`).join('');
   for (const b of document.querySelectorAll('#todSeg button')) b.setAttribute('aria-pressed', b.dataset.tod === S.tod);
   const sel = $('cards').querySelector('[aria-pressed=true]'); sel && sel.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
-$('cards').addEventListener('click', e => { const b = e.target.closest('.card'); if (!b) return; if (net.on && !net.host && net.room.map && b.dataset.id !== net.room.map) { toast('멀티에서는 방장이 고른 맵으로 같이 가요', 1600); return; } S.mapId = b.dataset.id; save(); for (const c of $('cards').children) c.setAttribute('aria-pressed', c === b); });
+$('cards').addEventListener('click', e => { const b = e.target.closest('.card'); if (!b) return; if (SEA(curSpec()) && !WATER_MAPS.has(b.dataset.id)) { toast('보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요', 1800); return; } S.mapId = b.dataset.id; save(); for (const c of $('cards').children) c.setAttribute('aria-pressed', c === b); });
 $('cards').addEventListener('dblclick', () => startDrive());
 $('todSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.tod = b.dataset.tod; save(); for (const x of $('todSeg').children) x.setAttribute('aria-pressed', x === b); syncSettings(); });
 // HUD buttons
-$('hReset').onclick = () => { spawnCar(); toast('다시 출발!', 900); };
+$('hReset').onclick = () => { spawnCar(); toast(W.race ? '트랙으로 돌아왔어요' : '다시 출발!', 900); };
 $('hMenu').onclick = openMenu; let paused = false;
-function openMenu() { paused = true; $('menu').classList.remove('hidden'); if (audio.ctx) audio.ctx.suspend(); }
+function openMenu() { const mp = net.on; paused = !mp; $('mTitle').textContent = mp ? '메뉴' : '일시정지'; $('mMap').classList.toggle('hidden', mp); $('mGarage').classList.toggle('hidden', mp); $('mReset').textContent = W.race ? '트랙으로 돌아가기' : '다시하기 (수리 + 출발 지점)'; $('mHome').textContent = mp ? '방 나가기 (홈으로)' : '홈으로'; $('menu').classList.remove('hidden'); if (audio.ctx && !mp) audio.ctx.suspend(); }
 function closeMenu() { paused = false; $('menu').classList.add('hidden'); if (audio.ctx) audio.ctx.resume(); }
 $('mResume').onclick = closeMenu;
  $('mReset').onclick = () => { closeMenu(); spawnCar(); };
-$('mMap').onclick = () => backToShowroom('mapsel');
-$('mGarage').onclick = () => backToShowroom('garage');
+$('mMap').onclick = () => { GCTX = 'single'; backToShowroom('mapsel'); };
+$('mGarage').onclick = () => { closeMenu(); detachLights(); openGarage('single'); };
+$('mHome').onclick = () => { closeMenu(); if (net.on) leaveRoom(); else { detachLights(); goHome(); } };
 $('camSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setCam(b.dataset.cam); });
 for (const id of ['gSet', 'hSet']) $(id).onclick = () => { syncSettings(); $('settings').classList.remove('hidden'); };
 $('sClose').onclick = () => $('settings').classList.add('hidden');
@@ -723,7 +782,7 @@ const REM = new Map(); const DELAY = 110; let netAcc = 0, pingAcc = 0, buildCool
 const NAMES = ['번개', '질주', '드리프트', '터보', '로켓', '썬더', '스피드', '코너'];
 if (!S.netName) { S.netName = NAMES[(Math.random() * NAMES.length) | 0] + (10 + ((Math.random() * 90) | 0)); save(); }
 const TAGCOL = ['#ff5a3c', '#29e0ff', '#ffd23c', '#3ddc84', '#c07cff', '#ff7ad1'];
-const myInfo = () => ({ name: S.netName, car: S.carId, paint: S.paints[S.carId] ?? 0 });
+let myReady = false; const myInfo = () => ({ name: S.netName, car: S.carId, paint: S.paints[S.carId] ?? 0, ready: myReady });
 const r3 = (x) => Math.round(x * 1000) / 1000, r2 = (x) => Math.round(x * 100) / 100;
 function packState() {
   const v = W.veh, car = W.car, r = car.root; const q = r.quaternion; let f = 0;
@@ -743,33 +802,71 @@ function syncRemotes(list) { const ids = new Set(); for (const p of list) { if (
 function buildPendingRemote(dt) { // build at most one remote vehicle at a time so joining never stalls more than one frame
   buildCool -= dt; if (buildCool > 0) return; for (const rm of REM.values()) if (rm.want && !rm.car) { rm.car = buildAny(rm.spec, { paint: rm.paint, interior: false }); rm.car.root.traverse(o => { if (o.isMesh && !(o.material && o.material.transparent)) o.castShadow = true; }); rm.want = false; buildCool = 0.4; return; }
 }
-net.onPlayers = (list) => { syncRemotes(list); renderNet(); };
-net.onStatus = () => renderNet();
-net.onClose = (reason) => { for (const id of [...REM.keys()]) dropRemote(id); toast(reason + ' · 혼자 모드로 바뀌었어요', 2800); renderNet(); };
+const colorOf = (id) => { const ids = [...net.players.keys()]; const i = Math.max(0, ids.indexOf(id)); return TAGCOL[i % TAGCOL.length]; };
+net.onPlayers = (list) => { syncRemotes(list); for (const rm of REM.values()) { rm.col = colorOf(rm.id); } renderLobby(); hostEval(); renderNetChip(); };
+net.onStatus = () => { const st = net.status || ''; for (const id of ['nmStat', 'jStat']) if ($(id)) $(id).textContent = st; };
+net.onClose = (reason) => { for (const id of [...REM.keys()]) dropRemote(id); endRace(); if (mode === 'drive' || mode === 'lobby' || mode === 'loading' || (mode === 'garage' && GCTX === 'lobby')) { closeMenu(); detachLights(); $('resSheet').classList.add('hidden'); goHome(); } toast(reason, 2800); };
 net.onMessage = (from, type, d) => {
   if (type === 'st') { const rm = REM.get(from); if (!rm || !Array.isArray(d.s)) return; const s = d.s; const now = performance.now(); const off = now - s[0]; if (rm.off === null || off < rm.off) rm.off = off; else rm.off += (off - rm.off) * 0.01; rm.buf.push(s); if (rm.buf.length > 40) rm.buf.shift(); rm.last = now; return; }
   if (type === 'dmg') { const rm = REM.get(from); if (rm && rm.car && d.P) rm.car.deformAt(new THREE.Vector3(...d.P), new THREE.Vector3(...d.D), d.s, d.R, d.t); return; }
   if (type === 'rep') { const rm = REM.get(from); if (rm && rm.car) { rm.car.repair(); rm.buf.length = 0; } return; }
-  if (type === 'info') { remoteFor(d); return; }
-  if (type === 'leave') { dropRemote(from); return; }
-  if (type === 'room') { onRoom(d); return; }
-  if (type === 'welcome') { renderNet(); if (d && d.started && d.map) { if (mode === 'drive' || mode === 'loading') onRoom(d); else toast('방장이 이미 달리는 중이에요 · 차를 고르고 출발하면 합류해요', 3000); } return; }
+  if (type === 'info') { remoteFor(d); renderLobby(); hostEval(); return; }
+  if (type === 'leave') { dropRemote(from); RP.delete(from); renderLobby(); return; }
+  if (type === 'room' || type === 'welcome') { onRoom(net.room); return; }
+  if (type === 'rp') { RP.set(from, { p: +d.p || 0, f: d.f ?? null }); if (net.host) PROG.set(from, +d.p || 0); return; }
+  if (type === 'ld') { if (net.host) { LOADED.add(from); hostEval(); } return; }
+  if (type === 'fin') { RP.set(from, { p: +d.p || 0, f: +d.ft }); if (net.host) hostFin(from, +d.ft); return; }
+  if (type === 'go') { onGo(+d.in || 3000); return; }
+  if (type === 'res') { if (Array.isArray(d.list)) onRes(d.list); return; }
 };
-let roomPending = false;
-function onRoom(room) {
-  renderNet(); if (!room || !room.started || !room.map || net.host) return;
-  if (mode === 'loading') { roomPending = true; return; }
-  if (mode === 'drive' && W.map && W.map.id === room.map) return;
-  S.mapId = room.map; if (room.tod) S.tod = room.tod; save(); toast('방장과 같은 맵으로 출발해요', 1600);
-  if (mode === 'drive') { closeMenu(); detachLights(); } startDrive();
+// ---- room state machine (whoever created the room keeps the clock; nobody gets special buttons)
+const LOADED = new Set(), RES = new Map(), PROG = new Map(), RP = new Map(); let hostStartT = null, hostGoT = null, hostEndT = null, pendingGo = null, lobbyCdT = null;
+const setRoom = (o) => { net.setRoom({ ...net.room, ...o }); onRoom(net.room); };
+function hostEval() {
+  if (!net.on || !net.host) return; const R = net.room; const ps = [...net.players.values()];
+  if (R.state === 'lobby') {
+    const need = R.mode === 'race' ? R.size : 1; const ok = ps.length >= need && ps.every(p => p.ready);
+    if (ok && !hostStartT) { setRoom({ starting: Date.now() }); hostStartT = setTimeout(() => { hostStartT = null; const ps2 = [...net.players.values()]; if (!(ps2.length >= need && ps2.every(p => p.ready))) { setRoom({ starting: 0 }); return; } LOADED.clear(); RES.clear(); PROG.clear(); setRoom({ state: 'loading', starting: 0, grid: ps2.map(p => p.id), round: (R.round || 0) + 1 }); clearTimeout(hostGoT); hostGoT = setTimeout(hostGo, 25000); }, 3200); }
+    else if (!ok && hostStartT) { clearTimeout(hostStartT); hostStartT = null; setRoom({ starting: 0 }); }
+  } else if (R.state === 'loading') { if (ps.length && ps.every(p => LOADED.has(p.id))) hostGo(); }
+  else if (R.state === 'race' && R.mode === 'race') { if (ps.length && ps.every(p => RES.has(p.id))) hostFinish(); }
 }
+function hostGo() { clearTimeout(hostGoT); hostGoT = null; if (!net.host || net.room.state !== 'loading') return; setRoom({ state: 'race' }); net.send('go', { in: 3600 }); onGo(3600); }
+function hostFin(id, t) { if (!net.host || net.room.state !== 'race') return; if (!RES.has(id)) RES.set(id, t); if (RES.size === 1 && !hostEndT) hostEndT = setTimeout(hostFinish, 40000); hostEval(); }
+function hostFinish() {
+  clearTimeout(hostEndT); hostEndT = null; if (!net.host || net.room.state !== 'race') return; if (W.race && !RES.has(net.id)) PROG.set(net.id, W.race.prog);
+  const list = [...net.players.values()].map(p => ({ id: p.id, name: p.name, car: p.car, t: RES.has(p.id) ? RES.get(p.id) : null, p: PROG.get(p.id) ?? -1e9 }));
+  list.sort((a, b) => (a.t === null) - (b.t === null) || (a.t !== null ? a.t - b.t : b.p - a.p)); for (const r of list) delete r.p;
+  net.send('res', { list }); setRoom({ state: 'lobby', starting: 0 }); onRes(list);
+}
+function onRoom(R) {
+  renderLobby(); if (!net.on) return;
+  if (R.state === 'loading' && Array.isArray(R.grid) && R.grid.includes(net.id) && !building && (mode === 'lobby' || (mode === 'garage' && GCTX === 'lobby')) && W.lastRound !== R.round) { W.lastRound = R.round; startDrive(); }
+  clearInterval(lobbyCdT); if (R.state === 'lobby' && R.starting) { const t0 = performance.now(); const tick = () => { const n = Math.ceil(3 - (performance.now() - t0) / 1000); if (n <= 0 || !net.room.starting) { clearInterval(lobbyCdT); return; } $('lStat').textContent = `${n}초 뒤 출발!`; }; tick(); lobbyCdT = setInterval(tick, 200); }
+}
+function afterLoad(mp, racing) {
+  if (!mp) return; renderNetChip(); net.send('ld'); if (net.host) { LOADED.add(net.id); hostEval(); }
+  if (pendingGo) { const g = pendingGo; pendingGo = null; startCountdown(g); }
+  else if (!racing && net.room.state === 'race') { W.hold = false; toast('같이 달려요!', 1400); }
+  
+}
+function onGo(ms) { const at = performance.now() + ms - (net.host ? 0 : Math.min(400, (net.ping || 0) / 2)); if (mode !== 'drive' || building) { pendingGo = at; return; } startCountdown(at); }
+function startCountdown(at) {
+  $('rWait').classList.add('hidden'); if (W.race) W.race.goAt = at; W.hold = true; const el = $('cdown'), b = el.firstElementChild; el.classList.remove('hidden'); let lastN = null;
+  const tick = () => { if (mode !== 'drive') { el.classList.add('hidden'); return; } const left = at - performance.now(); const n = Math.ceil(left / 1000);
+    if (left <= 0) { if (lastN !== 0) { lastN = 0; b.textContent = 'GO!'; b.className = 'go'; void b.offsetWidth; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; W.hold = false; if (W.race) W.race.t0 = performance.now(); audioBeep(1); } if (left < -900) { el.classList.add('hidden'); return; } }
+    else if (n !== lastN && n <= 3) { lastN = n; b.textContent = n; b.className = ''; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; audioBeep(0); }
+    requestAnimationFrame(tick); };
+  tick();
+}
+function audioBeep(hi) { if (!audio.ctx) return; const c = audio.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'square'; o.frequency.value = hi ? 1180 : 620; const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + (hi ? 0.6 : 0.25)); o.connect(g).connect(audio.fx || audio.master); o.start(t); o.stop(t + 0.7); }
 const lerpQ = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), eul = new THREE.Euler(), tagV = new THREE.Vector3();
 function updateRemotes(dt) {
   if (!REM.size) return; buildPendingRemote(dt); const now = performance.now(); const map = W.map; if (!map.dyn) map.dyn = [];
   for (const rm of REM.values()) {
     const car = rm.car; const fresh = rm.buf.length && now - rm.last < 3000; const s1 = rm.buf[rm.buf.length - 1]; const same = fresh && s1[s1.length - 1] === map.id;
     if (!car || !same) { if (car && car.root.parent) car.root.parent.remove(car.root); rm.tag.style.display = 'none'; const i = map.dyn.indexOf(rm.coll); if (i >= 0) map.dyn.splice(i, 1); continue; }
-    if (car.root.parent !== W.scene) { W.scene.add(car.root); neutral(car); }
+    if (car.root.parent !== W.scene) { W.scene.add(car.root); neutral(car); if (car.stand) car.stand.visible = false; }
     if (map.dyn.indexOf(rm.coll) < 0) map.dyn.push(rm.coll);
     // interpolate between snapshots (render a little in the past so motion stays smooth)
     const rt = now - rm.off - DELAY; const B = rm.buf; let a = B[0], b = B[0];
@@ -799,36 +896,161 @@ function netTick(dt) {
   if (!net.on) return; netAcc += dt; if (netAcc >= 1 / 15) { netAcc = 0; net.send('st', { s: packState() }); }
   pingAcc += dt; if (pingAcc > 2) { pingAcc = 0; net.pingHost(); renderNetChip(); }
 }
-function renderNetChip() { const el = $('netChip'); if (!net.on || mode !== 'drive') { el.classList.add('hidden'); return; } el.classList.remove('hidden'); el.textContent = `👥 ${net.players.size}명 · 방 ${net.code}${net.host ? ' (방장)' : net.ping ? ' · ' + Math.round(net.ping) + 'ms' : ''}`; }
-function renderNet() {
-  $('gNetTxt').textContent = net.on ? `멀티 ${net.players.size}명` : '멀티'; $('nOff').classList.toggle('hidden', net.on); $('nOn').classList.toggle('hidden', !net.on);
-  $('nCodeBig').textContent = net.code || '----'; $('nRole').textContent = net.host ? '내가 만든 방 번호' : '참가한 방 번호';
-  $('nTip').textContent = net.host ? '친구에게 이 번호를 알려 주세요. 내가 맵을 고르고 출발하면 모두 같이 출발해요.' : '방장이 맵을 고르고 출발하면 자동으로 같이 출발해요.';
-  $('nList').innerHTML = [...net.players.values()].map(p => { const sp = ALL.find(c => c.id === p.car); return `<div>${String(p.name || '').replace(/[<>&]/g, '')}${p.id === net.id ? ' (나)' : ''}<span>${sp ? sp.name : ''}</span></div>`; }).join('');
-  $('nStat').textContent = net.status || ''; renderNetChip();
-  const ms = $('msNet'); if (net.on && !net.host) { const m = MAPS.find(x => x.id === net.room.map); ms.textContent = m ? `멀티: 방장이 고른 맵 · ${m.name}` : '멀티: 방장이 맵을 고르는 중이에요'; ms.classList.remove('hidden'); } else ms.classList.add('hidden');
-  if (mode === 'mapsel') renderCards();
+function renderNetChip() { const el = $('netChip'); if (!net.on || mode !== 'drive' || W.race) { el.classList.add('hidden'); return; } el.classList.remove('hidden'); el.textContent = `👥 ${net.players.size}명 · 방 ${net.code}`; }
+// ------------------------------------------------------------------ coins
+const COIN_SVG = '<svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="#f2a516"/><circle cx="12" cy="12" r="9" fill="#ffc83d"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#d98e0c" stroke-width="1.4"/><path d="M12 7.6l1.3 2.7 3 .4-2.2 2 .6 3-2.7-1.5-2.7 1.5.6-3-2.2-2 3-.4z" fill="#fff4c9"/></svg>';
+let coinSaveT = 0;
+function renderCoins(pop) { const t = Math.floor(S.coins).toLocaleString(); for (const id of ['hmCoin', 'gCoin', 'lCoin', 'hCoin']) { const el = $(id); if (!el) continue; const sp = el.querySelector('span'); if (sp.textContent !== t) sp.textContent = t; if (pop) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } } }
+function addCoins() { }
+function addCoinsOld(n, why) { if (!n) return; S.coins = Math.max(0, Math.floor(S.coins + n)); renderCoins(n >= 20); if (why) toast(`+${n} 코인 · ${why}`, 1500); if (n >= 20 || performance.now() - coinSaveT > 8000) { coinSaveT = performance.now(); save(); } }
+function coinTick() { }
+function coinTickOld(dt) { if (W.hold) return; const v = W.veh; W.coinAcc = (W.coinAcc || 0) + Math.min(v.speed || 0, 120) * dt; if (W.coinAcc >= 10) { const n = Math.floor(W.coinAcc / 10); W.coinAcc -= n * 10; addCoins(n); } }
+addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+// ------------------------------------------------------------------ home / garage / shop
+function renderHome() { $('hmNameT').textContent = S.netName; $('hmCar').textContent = curSpec().name; renderCoins(); }
+function goHome() { GCTX = 'single'; shopId = null; $('resSheet').classList.add('hidden'); show('home'); garageCar(); renderHome(); }
+function openGarage(ctx) {
+  GCTX = ctx; if (ctx === 'shop') shopId = (ALL.slice().sort((a, b) => price(a) - price(b)).find(c => !owns(c.id)) || curSpec()).id; else shopId = null;
+  if (ctx === 'lobby' && net.room.mode === 'race' && !raceOK(curSpec())) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); }
+  $('gTitle').textContent = ctx === 'shop' ? '상점' : ctx === 'lobby' ? '대결할 차 고르기' : '차고'; $('garage').classList.toggle('shop', ctx === 'shop');
+  renderCats(); renderPick(); show('garage'); garageCar(); gGoUI();
 }
-$('gNet').onclick = () => { $('nName').value = S.netName; $('nStat').textContent = net.status || ''; renderNet(); $('netSheet').classList.remove('hidden'); };
-$('nClose').onclick = () => $('netSheet').classList.add('hidden');
-$('netSheet').addEventListener('click', e => { if (e.target === $('netSheet')) $('netSheet').classList.add('hidden'); });
-$('nName').addEventListener('change', () => { S.netName = ($('nName').value.trim() || S.netName).slice(0, 12); save(); net.updateMe({ name: S.netName }); });
-$('nCode').addEventListener('input', () => { $('nCode').value = $('nCode').value.replace(/\D/g, '').slice(0, 4); });
-const busyNet = (on) => { for (const id of ['nCreate', 'nJoin']) $(id).disabled = on; };
-$('nCreate').onclick = async () => { S.netName = ($('nName').value.trim() || S.netName).slice(0, 12); save(); busyNet(true); $('nStat').textContent = '방을 만드는 중…'; try { await net.create(myInfo()); net.setRoom({ map: null, tod: S.tod, started: false }); } catch (e) { $('nStat').textContent = e.message; } busyNet(false); renderNet(); };
-$('nJoin').onclick = async () => { S.netName = ($('nName').value.trim() || S.netName).slice(0, 12); save(); busyNet(true); $('nStat').textContent = '방을 찾는 중…'; try { await net.join($('nCode').value, myInfo()); } catch (e) { $('nStat').textContent = e.message; } busyNet(false); renderNet(); };
-$('nLeave').onclick = () => { net.leave(); for (const id of [...REM.keys()]) dropRemote(id); renderNet(); };
-addEventListener('pagehide', () => net.leave(true));
+function gGoUI() {
+  const b = $('gGo'); const sp = viewSpec(); b.className = 'primary';
+  if (!owns(sp.id)) { b.innerHTML = COIN_SVG + price(sp).toLocaleString() + ' 구매'; b.classList.add(S.coins >= price(sp) ? 'buy' : 'poor'); }
+  else if (GCTX === 'shop') b.innerHTML = sp.id === S.carId ? '내 차 ✓' : '이 차 타기';
+  else b.textContent = GCTX === 'lobby' ? '대기실로' : '맵 선택';
+}
+function gPriceUI(sp) { const el = $('gPrice'); if (GCTX !== 'shop' && owns(sp.id)) { el.classList.add('hidden'); gGoUI(); return; } el.classList.remove('hidden'); el.innerHTML = owns(sp.id) ? '<span style="color:#3ddc84">보유 중</span>' : COIN_SVG + price(sp).toLocaleString(); gGoUI(); }
+let buySpec = null;
+function openBuy(sp) { buySpec = sp; $('buyArt').innerHTML = `${iconSvg(sp).replace('<svg ', '<svg class="v" ')}<div><b>${sp.name}</b><span class="price">${COIN_SVG}${price(sp).toLocaleString()}</span></div>`; $('buyLeft').textContent = `사고 나면 코인 ${(S.coins - price(sp)).toLocaleString()}개가 남아요`; $('buySheet').classList.remove('hidden'); }
+$('buyGo').onclick = () => { const sp = buySpec; if (!sp) return; $('buySheet').classList.add('hidden'); if (owns(sp.id) || S.coins < price(sp)) return; S.coins -= price(sp); S.owned.push(sp.id); S.carId = sp.id; if (GCTX !== 'shop') shopId = null; save(); net.updateMe(myInfo()); renderCoins(true); renderPick(); fillGarageUI(); toast(sp.name + ' 구매 완료!', 1800); if (audio.ctx) audio.bell && audio.bell(); };
+for (const el of document.querySelectorAll('[data-close]')) el.addEventListener('click', () => el.closest('.modal').classList.add('hidden'));
+for (const id of ['playSheet', 'mpSheet', 'nameSheet', 'buySheet']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).classList.add('hidden'); });
+$('hmPlay').onclick = () => { audioOn(); $('playSheet').classList.remove('hidden'); };
+$('hmGarage').onclick = () => { audioOn(); openGarage('single'); };
+$('hmSet').onclick = () => { syncSettings(); $('settings').classList.remove('hidden'); };
+$('hmName').onclick = () => { $('nmName').value = S.netName; $('nameSheet').classList.remove('hidden'); setTimeout(() => $('nmName').focus(), 50); };
+$('nmSave').onclick = () => { S.netName = ($('nmName').value.trim() || S.netName).slice(0, 12); save(); renderHome(); $('nameSheet').classList.add('hidden'); };
+$('pSingle').onclick = () => { $('playSheet').classList.add('hidden'); openGarage('single'); };
+$('pMulti').onclick = () => { $('playSheet').classList.add('hidden'); mpView('mpMenu'); $('mpName').value = S.netName; $('mpSheet').classList.remove('hidden'); };
+// ------------------------------------------------------------------ multi: create / join
+const RACE_MAPS = MAPS.filter(m => m.race).map(m => m.id);
+const NM = { mode: 'race', size: 2, laps: 2, tod: 'day', map: null };
+function mpView(v) { for (const id of ['mpMenu', 'mpNew', 'mpIn']) $(id).classList.toggle('hidden', id !== v); for (const id of ['nmStat', 'jStat']) $(id).textContent = ''; }
+const mpName = () => { S.netName = ($('mpName').value.trim() || S.netName).slice(0, 12); save(); renderHome(); };
+for (const el of document.querySelectorAll('[data-mpback]')) el.onclick = () => mpView('mpMenu');
+$('mpCreate').onclick = () => { mpName(); mpView('mpNew'); renderNew(); };
+$('mpJoin').onclick = () => { mpName(); mpView('mpIn'); $('jCode').value = ''; setTimeout(() => $('jCode').focus(), 60); };
+function renderNew() {
+  const maps = NM.mode === 'race' ? MAPS.filter(m => m.race) : MAPS; if (!NM.map || !maps.find(m => m.id === NM.map)) NM.map = maps[0].id;
+  for (const [id, key] of [['nmMode', 'mode'], ['nmSize', 'size'], ['nmLaps', 'laps'], ['nmTod', 'tod']]) for (const b of $(id).children) b.setAttribute('aria-pressed', String(NM[key]) === b.dataset.v);
+  $('nmLapsRow').classList.toggle('hidden', NM.mode !== 'race'); $('nmSizeHint').textContent = NM.mode === 'race' ? '정한 인원이 모두 들어오고 준비하면 출발해요' : '최대 인원 · 늦게 들어와도 같이 달릴 수 있어요';
+  $('nmMaps').innerHTML = maps.map(m => `<button data-id="${m.id}" aria-pressed="${m.id === NM.map}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><span>${m.name}</span></button>`).join('');
+}
+for (const [id, key] of [['nmMode', 'mode'], ['nmSize', 'size'], ['nmLaps', 'laps'], ['nmTod', 'tod']]) $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; NM[key] = key === 'size' || key === 'laps' ? +b.dataset.v : b.dataset.v; renderNew(); });
+$('nmMaps').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; NM.map = b.dataset.id; renderNew(); });
+$('jCode').addEventListener('input', () => { $('jCode').value = $('jCode').value.replace(/\D/g, '').slice(0, 4); });
+$('jCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').click(); });
+const busyMp = (on) => { for (const id of ['nmGo', 'jGo']) $(id).disabled = on; };
+$('nmGo').onclick = async () => {
+  busyMp(true); $('nmStat').textContent = '방을 만드는 중…';
+  try { myReady = false; await net.create(myInfo()); net.setRoom({ mode: NM.mode, size: NM.size, laps: NM.laps, tod: NM.tod, map: NM.map, state: 'lobby', starting: 0, round: 0 }); enterLobby(); }
+  catch (e) { $('nmStat').textContent = e.message; } busyMp(false);
+};
+$('jGo').onclick = async () => {
+  busyMp(true); $('jStat').textContent = '방을 찾는 중…';
+  try { myReady = false; await net.join($('jCode').value, myInfo()); const t0 = performance.now(); while (!net.room.state && net.on && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 60)); if (!net.on) throw new Error(net.status || '방에 들어가지 못했어요'); enterLobby(); }
+  catch (e) { $('jStat').textContent = e.message; } busyMp(false);
+};
+function enterLobby() {
+  $('mpSheet').classList.add('hidden'); $('playSheet').classList.add('hidden'); GCTX = 'lobby'; shopId = null; W.lastRound = net.room.round;
+  if (net.room.mode === 'race' && !raceOK(curSpec())) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); net.updateMe(myInfo()); toast('대결은 땅에서 달리는 차만 탈 수 있어서 ' + curSpec().name + '(으)로 골랐어요', 2600); }
+  show('lobby'); garageCar(); renderLobby(); onRoom(net.room);
+}
+function leaveRoom() { net.leave(); for (const id of [...REM.keys()]) dropRemote(id); endRace(); myReady = false; clearInterval(lobbyCdT); clearTimeout(hostStartT); clearTimeout(hostGoT); clearTimeout(hostEndT); hostStartT = hostGoT = hostEndT = null; pendingGo = null; closeMenu(); detachLights(); $('resSheet').classList.add('hidden'); goHome(); }
+// ------------------------------------------------------------------ lobby
+const esc = (t) => String(t ?? '').replace(/[<>&"]/g, '');
+function renderLobby() {
+  if (!net.on) return; const R = net.room; const ps = [...net.players.values()]; const size = R.mode === 'race' ? R.size || 2 : Math.max(R.size || 2, ps.length); const m = MAPS.find(x => x.id === R.map);
+  $('lCode').textContent = net.code; $('lMeta').innerHTML = `<i class="hot">${R.mode === 'race' ? '대결' : '같이 달리기'}</i><i>${m ? m.name : ''}</i>${R.mode === 'race' ? `<i>${R.laps}바퀴</i>` : ''}<i>${{ day: '낮', sunset: '노을', night: '밤' }[R.tod] || '낮'}</i><i>${ps.length}/${R.size}명</i>`;
+  let html = ''; for (let i = 0; i < size; i++) { const p = ps[i]; if (!p) { html += '<div class="slot empty"><span>친구를 기다리는 중…</span></div>'; continue; } const sp = ALL.find(c => c.id === p.car) || ALL[0]; const me = p.id === net.id;
+    html += `<div class="slot${me ? ' me' : ''}"><div class="av" style="background:${TAGCOL[i % TAGCOL.length]}">${esc(p.name).slice(0, 1)}</div><div><b>${esc(p.name)}${me ? ' (나)' : ''}</b><small>${iconSvg(sp)}${esc(sp.name)}</small></div><span class="st${p.ready ? ' ok' : ''}">${p.ready ? '준비 완료' : '고르는 중'}</span></div>`; }
+  $('lSlots').innerHTML = html; $('lCarName').textContent = '차 바꾸기';
+  const running = R.state === 'race' || R.state === 'loading'; const rb = $('lReady');
+  if (running && R.mode === 'free') { rb.textContent = '같이 달리기 참가'; rb.classList.remove('on'); }
+  else if (running) { rb.textContent = '대결 중… 잠시만'; rb.classList.remove('on'); }
+  else { rb.textContent = myReady ? '준비 완료 ✓' : '준비하기'; rb.classList.toggle('on', myReady); }
+  const st = $('lStat'); if (R.starting && R.state === 'lobby') return;
+  st.textContent = running ? (R.mode === 'free' ? '친구들이 달리는 중이에요 · 참가하면 같이 달려요' : '친구들이 대결 중이에요 · 끝나면 다음 판에 같이 해요')
+    : R.mode === 'race' && ps.length < R.size ? `${R.size - ps.length}명 더 들어와야 해요 · 방 번호 ${net.code}를 알려 주세요` : ps.every(p => p.ready) ? '곧 출발해요!' : '모두 준비하면 출발해요';
+}
+$('lReady').onclick = () => { const R = net.room; if (R.state === 'race' && R.mode === 'free') { W.lastRound = R.round; startDrive(); return; } if (R.state !== 'lobby') return; myReady = !myReady; net.updateMe(myInfo()); renderLobby(); hostEval(); };
+$('lCar').onclick = () => { if (myReady) { myReady = false; net.updateMe(myInfo()); } openGarage('lobby'); };
+$('lBack').onclick = () => leaveRoom();
+// ------------------------------------------------------------------ race
+function newRace(R) { const T = W_TRACK(); return { laps: R.laps || 1, T, prog: 0, lastA: null, best: 0, fin: false, ftime: null, t0: 0, goAt: 0, placed: false, lastI: 0, sendAcc: 0, hudAcc: 0, mapAcc: 0, mm: null, done: false }; }
+function W_TRACK() { const tr = W.map.track || W.map.race; if (!tr) return null; const P = tr.P; const S0 = P.S; return { P, S: S0, sfI: tr.sfI || 0, len: P.len, hw: tr.hw || 5 }; }
+function racePlace() {
+  const rc = W.race, T = rc.T, v = W.veh, m = W.map; const n = T.S.length; let i, lat = 0;
+  if (!rc.placed) { rc.placed = true; const k = Math.max(0, (net.room.grid || []).indexOf(net.id)); const row = Math.floor(k / 2), col = k % 2; const back = 10 + row * 10; i = (T.sfI - Math.round(back / (T.len / n)) + n * 4) % n; lat = (col ? -1 : 1) * Math.min(T.hw * 0.48, 3); rc.prog = -back; rc.lastI = i; }
+  else { i = rc.lastI; }
+  const s = T.S[i]; const x = s.x + s.nx * lat, z = s.z + s.nz * lat, yaw = Math.atan2(s.tx, s.tz);
+  v.reset(x, m.height(x, z), z, yaw); if (net.on) net.send('rep'); W.camYaw = yaw; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); W.lap = null; $('lap').classList.add('hidden'); placeCamera(true); return true;
+}
+function raceUpdate(dt) {
+  const rc = W.race; if (!rc || !rc.T) return; const T = rc.T, v = W.veh; const n = T.S.length;
+  // progress along the closed track, unwrapped so laps count only when driven the right way round
+  const nr = T.P.nearest(v.x, v.z, 2); if (nr && nr.dist < T.hw + 14) { const i = nr.i; const a = ((T.S[i].d - T.S[T.sfI].d) % T.len + T.len) % T.len; if (rc.lastA !== null) { let d = a - rc.lastA; if (d > T.len / 2) d -= T.len; if (d < -T.len / 2) d += T.len; if (Math.abs(d) < 40) rc.prog += d; } rc.lastA = a; if (nr.dist < T.hw + 2) rc.lastI = i; }
+  const lapNow = Math.min(rc.laps, Math.max(1, Math.floor(rc.prog / T.len) + 1));
+  if (!rc.fin && rc.t0 && rc.prog >= rc.laps * T.len) { rc.fin = true; rc.ftime = (performance.now() - rc.t0) / 1000; net.send('fin', { ft: rc.ftime, p: rc.prog }); RP.set(net.id, { p: rc.prog, f: rc.ftime }); if (net.host) hostFin(net.id, rc.ftime); toast('완주! ' + fmt(rc.ftime), 2600);  }
+  if (rc.lap !== lapNow && rc.t0 && !rc.fin) { if (rc.lap && lapNow > rc.lap) toast(lapNow === rc.laps ? '마지막 바퀴!' : `${lapNow}바퀴째`, 1400); rc.lap = lapNow; }
+  rc.sendAcc += dt; if (rc.sendAcc > 0.25) { rc.sendAcc = 0; net.send('rp', { p: Math.round(rc.prog * 10) / 10, f: rc.ftime }); if (net.host) PROG.set(net.id, rc.prog); }
+  rc.hudAcc += dt; if (rc.hudAcc > 0.15) { rc.hudAcc = 0; raceHud(rc, lapNow); }
+  rc.mapAcc += dt; if (rc.mapAcc > 0.1) { rc.mapAcc = 0; drawRaceMap(rc); }
+}
+function standings(rc) {
+  const rows = [...net.players.values()].map(p => { const me = p.id === net.id; const r = me ? { p: rc.prog, f: rc.ftime } : RP.get(p.id) || { p: -1e9, f: null }; return { id: p.id, name: p.name, me, p: r.p, f: r.f ?? null }; });
+  rows.sort((a, b) => (a.f === null) - (b.f === null) || (a.f !== null ? a.f - b.f : b.p - a.p)); return rows;
+}
+function raceHud(rc, lapNow) {
+  const hudEl = $('raceHud'); if (hudEl.classList.contains('hidden')) { hudEl.classList.remove('hidden'); $('rMap').classList.remove('hidden'); renderNetChip(); }
+  const rows = standings(rc); const pos = rows.findIndex(r => r.me) + 1; $('rPos').textContent = pos || '-'; $('rOf').textContent = '/' + rows.length;
+  $('rLap').textContent = rc.fin ? '완주!' : `랩 ${lapNow}/${rc.laps}`; const t = rc.fin ? rc.ftime : rc.t0 ? (performance.now() - rc.t0) / 1000 : 0; $('rTime').textContent = fmt(t).slice(0, -2);
+  const html = rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${r.f !== null ? ' fin' : ''}"><b>${i + 1}</b><i style="background:${colorOf(r.id)}"></i>${esc(r.name)}</li>`).join(''); if (html !== rc.lh) { rc.lh = html; $('rList').innerHTML = html; }
+}
+function drawRaceMap(rc) {
+  const c = $('rMap'), g = c.getContext('2d'); const T = rc.T; const W2 = c.width;
+  if (!rc.mm) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of T.S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); } const k = (W2 - 36) / Math.max(x1 - x0, z1 - z0); const ox = (W2 - (x1 - x0) * k) / 2 - x0 * k, oz = (W2 - (z1 - z0) * k) / 2 - z0 * k; const path = new Path2D(); T.S.forEach((s, i) => { const X = s.x * k + ox, Y = s.z * k + oz; i ? path.lineTo(X, Y) : path.moveTo(X, Y); }); path.closePath(); rc.mm = { k, ox, oz, path }; }
+  const M = rc.mm; g.clearRect(0, 0, W2, W2); g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 12; g.stroke(M.path); g.strokeStyle = '#3a3f48'; g.lineWidth = 7; g.stroke(M.path);
+  const sf = T.S[T.sfI]; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(sf.x * M.k + M.ox - sf.nx * 8, sf.z * M.k + M.oz - sf.nz * 8); g.lineTo(sf.x * M.k + M.ox + sf.nx * 8, sf.z * M.k + M.oz + sf.nz * 8); g.stroke();
+  for (const rm of REM.values()) { if (!rm.car || !rm.car.root.parent) continue; const p = rm.car.root.position; g.fillStyle = colorOf(rm.id); g.beginPath(); g.arc(p.x * M.k + M.ox, p.z * M.k + M.oz, 7, 0, 6.283); g.fill(); g.strokeStyle = '#0b0c0f'; g.lineWidth = 2; g.stroke(); }
+  const v = W.veh; const X = v.x * M.k + M.ox, Y = v.z * M.k + M.oz; g.save(); g.translate(X, Y); g.rotate(-v.yaw + Math.PI); g.fillStyle = '#fff'; g.strokeStyle = colorOf(net.id); g.lineWidth = 3; g.beginPath(); g.moveTo(0, 11); g.lineTo(8, -8); g.lineTo(0, -4); g.lineTo(-8, -8); g.closePath(); g.fill(); g.stroke(); g.restore();
+}
+const REWARD = [800, 500, 350, 250, 200, 150];
+function onRes(list) {
+  if (W.race) W.race.done = true; $('rWait').classList.add('hidden'); myReady = false; net.updateMe(myInfo());
+  const me = list.findIndex(r => r.id === net.id); const fin = me >= 0 && list[me].t !== null; const coins = me < 0 ? 0 : fin ? Math.round(REWARD[Math.min(me, 5)] * (0.8 + list.length * 0.1)) : 100;
+  $('resTitle').textContent = me < 0 ? '대결 끝!' : !fin ? '완주하지 못했어요' : me === 0 ? '🏆 1등!' : `${me + 1}등!`;
+  $('resList').innerHTML = list.map((r, i) => { const sp = ALL.find(c => c.id === r.car); return `<li class="${r.id === net.id ? 'me' : ''}"><span class="rk">${i + 1}</span><div>${esc(r.name)}${r.id === net.id ? ' (나)' : ''}<small>${sp ? esc(sp.name) : ''}</small></div><span class="tm">${r.t !== null ? fmt(r.t) : '완주 못함'}</span></li>`; }).join('');
+  $('resCoin').innerHTML = ''; void coins;
+  if (mode === 'drive') { $('resSheet').classList.remove('hidden'); if (audio.ctx && me === 0) audio.bell && audio.bell(); } else renderLobby();
+}
+$('resLobby').onclick = () => { $('resSheet').classList.add('hidden'); endRace(); closeMenu(); detachLights(); GCTX = 'lobby'; show('lobby'); garageCar(); renderLobby(); };
+$('resHome').onclick = () => leaveRoom();
+function endRace() { W.race = null; W.hold = false; for (const id of ['raceHud', 'rMap', 'cdown', 'rWait']) $(id).classList.add('hidden'); RP.clear(); }
+addEventListener('pagehide', () => { save(); net.leave(true); });
+
 
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
-  if (mode === 'garage' || mode === 'mapsel' || mode === 'boot') { renderer.toneMappingExposure = 0.85; garageUpdate(dt); render(garage.scene, garage.cam); }
+  if (SHOWM.has(mode)) { renderer.toneMappingExposure = 0.85; garageUpdate(dt); render(garage.scene, garage.cam); }
   else if (mode === 'drive') { if (!paused || net.on) driveUpdate(dt); render(W.scene, W.cam); }
 }
 // boot
 (async () => {
-  await nextFrame(); setupPost(); resize(); renderCats(); renderPick(); mode = 'garage'; garageCar(); syncSettings(); setCam(S.cam);
-  show('garage'); garageUpdate(0.016); render(garage.scene, garage.cam); $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 600);
+  await nextFrame(); setupPost(); resize(); renderCats(); renderPick(); mode = 'home'; garageCar(); syncSettings(); setCam(S.cam);
+  show('home'); renderHome(); garageUpdate(0.016); render(garage.scene, garage.cam); $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 600);
   requestAnimationFrame(loop);
-  window.__game = { net, REM, W, S, ALL, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys };
+  window.__game = { net, REM, W, S, ALL, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; } };
 })();

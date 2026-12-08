@@ -112,7 +112,7 @@ export class Vehicle {
       lp.pos.x = f.x; lp.pos.y = f.y; lp.pos.z = f.z; const hp = -f.pitch / 2; lp.q[0] = Math.sin(hp); lp.q[1] = 0; lp.q[2] = 0; lp.q[3] = Math.cos(hp);
       if (f.y <= g + 0.05) {
         const up = Math.cos(f.pitch); // >0 wheels down, <0 roof down
-        this.events.push({ t: 'impact', v: Math.min(26, Math.abs(f.vy) * 0.9 + 3), kind: 'metal', x: f.x, z: f.z, lx: 0, lz: 0, dlx: 0, dlz: 0, ly: up < 0 ? 1.3 : 0.15, dly: up < 0 ? -1 : 1, nx: 0, nz: 0 });
+        void up; this.events.push({ t: 'impact', v: Math.min(24, Math.abs(f.vy) * 0.85 + 5), kind: 'metal', x: f.x, z: f.z, lx: 0, lz: -0.2, dlx: 0, dlz: 0, ly: (this.d.H || 1.3) * 0.95, dly: -1, nx: 0, nz: 0, quiet: true, roof: true });
         const ev = this.events; this.loop = null; this.reset(f.x, g, f.z, f.vz >= 0 ? 0 : Math.PI); this.events = ev; ev.push({ t: 'loopfail' });
       }
       return;
@@ -132,7 +132,8 @@ export class Vehicle {
     const target = this.idle + (this.redline - this.idle) * (0.35 + 0.5 * thr); this.rpm = lerp(this.rpm, this.pedal ? clamp(this.speed * 3, 40, 130) : Math.min(target, this.redline), clamp(dt * 4, 0, 1));
     for (const w of this.wheels) { w.rot += lp.s / this.wr * dt; w.susp = 0; w.grounded = true; w.skid = 0; }
     if (N < 0 && lp.th > Math.PI * 0.45 && lp.th < Math.PI * 1.55) { // not fast enough: drops off
-      lp.fall = { x: P.x, y: P.y, z: P.z, vx: 0, vy: lp.s * st, vz: lp.s * ct, pitch: lp.th, spin: lp.s / R * 0.6 }; this.events.push({ t: 'loop', on: false });
+      const vy0 = lp.s * st, hh = Math.max(0.5, P.y - L.y0), tg = (vy0 + Math.sqrt(vy0 * vy0 + 2 * G * hh)) / G; let dp = ((Math.PI - lp.th) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); if (dp < 0.6) dp += Math.PI * 2;
+      lp.fall = { x: P.x, y: P.y, z: P.z, vx: 0, vy: vy0, vz: lp.s * ct, pitch: lp.th, spin: dp / Math.max(0.4, tg) }; this.events.push({ t: 'loop', on: false });
       return;
     }
     if (lp.th >= Math.PI * 2) { const v = lp.s; this.loop = null; this.x = L.cx + L.Wsh / 2; this.z = L.cz + 0.05; this.y = L.y0 + this.wr; this.yaw = 0; this.vx = 0; this.vz = v; this.vy = 0; this.events.push({ t: 'loop', on: false, done: true }); return; }
@@ -206,7 +207,7 @@ export class Vehicle {
     for (let i = 0; i < 4; i++) {
       const w = W[i]; if (!w.grounded) { w.slip = 0; w.spin = 0; continue; }
       const surf = w.surf; const mu = sp.grip * surf.grip * (w.front ? 1.0 : 0.985);
-      const d = w.front ? this.steerAngle + w.ref.misalign : 0; const sd = Math.sin(this.yaw + d), cd = Math.cos(this.yaw + d);
+      const d = sp.rearSteer ? (w.front ? w.ref.misalign : -this.steerAngle) : w.front ? this.steerAngle + w.ref.misalign : 0; const sd = Math.sin(this.yaw + d), cd = Math.cos(this.yaw + d);
       const wfx = sd, wfz = cd, wlx = cd, wlz = -sd;
       const rx = Lx * w.x + Fx * w.z, rz = Lz * w.x + Fz * w.z;
       const cvx = this.vx + this.yawRate * rz, cvz = this.vz - this.yawRate * rx;
@@ -256,6 +257,7 @@ export class Vehicle {
     this.vx += fxW / m * h; this.vz += fzW / m * h; this.yawRate += tq / this.Iyaw * h;
     if (this.airborne) this.yawRate *= 1 - h * 0.5;
     if (speed < 0.4 && this.thr < 0.05 && grounded) { this.vx *= 0.9; this.vz *= 0.9; this.yawRate *= 0.85; }
+    if (sp.tracked && grounded) { this.yawRate = lerp(this.yawRate, -this.steer * 0.5, clamp(h * 4, 0, 1)); const vl = this.vx * Fx + this.vz * Fz; this.vx = lerp(this.vx, Fx * vl, clamp(h * 6, 0, 1)); this.vz = lerp(this.vz, Fz * vl, clamp(h * 6, 0, 1)); }
     this.axLong = lerp(this.axLong, fLongTot / m, h * 8); this.ayLat = lerp(this.ayLat, fLatTot / m, h * 8);
     this.x += this.vx * h; this.z += this.vz * h; this.yaw += this.yawRate * h;
     // hard floor safety
@@ -466,5 +468,116 @@ export class Plane {
       if (dep > 0) { this.x += nx * dep; this.z += nz * dep; const vn = this.vx * nx + this.vz * nz; if (vn < 0) { this.vx -= vn * nx * 1.4; this.vz -= vn * nz * 1.4; if (-vn > 2) { const fy = Math.atan2(f[0], f[2]); const lx = -nx * Math.cos(fy) + nz * Math.sin(fy), lz = -nx * Math.sin(fy) - nz * Math.cos(fy); this.events.push({ t: 'impact', v: -vn, kind: c.kind || 'wall', x: this.x - nx * r, z: this.z - nz * r, lx: lx * 2, lz: lz * 2, dlx: -lx, dlz: -lz, nx, nz }); } } }
     }
     this.speed = Math.hypot(this.vx, this.vy, this.vz); this.kmh = this.speed * 3.6; this.vLong = this.speed; this.vs = this.vy;
+  }
+}
+
+// ------------------------------------------------------------------ boats (speedboat / jet ski): planing hull on map.water
+const WAVE = (x, z, t) => Math.sin(x * 0.11 + t * 1.3) * 0.5 + Math.sin(z * 0.08 - t * 1.05 + 1.3) * 0.35 + Math.sin((x + z) * 0.21 + t * 2.1) * 0.15;
+function waterAt(map, x, z) { return map.water ? map.water(x, z) : null; }
+function bedAt(map, x, z) { return map.seabed ? map.seabed(x, z) : map.height(x, z); }
+export class Boat {
+  constructor(spec, model) { this.spec = spec; this.car = model; this.m = spec.mass; this.d = model.dims; const surf = { type: 'water', grip: 1 }; this.wheels = [0, 1, 2, 3].map(() => ({ rot: 0, susp: 0, surf, grounded: true, skid: 0 })); this.reset(0, 0, 0, 0); }
+  reset(x, y, z, yaw) { Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, yawRate: 0, pitch: 0, roll: 0, heave: 0, plane: 0, t: 0, speed: 0, kmh: 0, vLong: 0, vLat: 0, rpm: this.spec.idle || 800, thr: 0, brk: 0, gear: 1, skid: 0, boost: 0, scrape: 0, steer: 0, steerAngle: 0, axLong: 0, ayLat: 0, airborne: false, wr: 0, alt: 0, beached: 0, jump: 0 }); this.events = []; }
+  navigable(map, x, z, draft) { const w = waterAt(map, x, z); if (w === null) return false; return bedAt(map, x, z) < w - draft; }
+  update(dt, inp, map) {
+    this.events.length = 0; this.scrape = Math.max(0, this.scrape - dt * 4); const sp = this.spec, d = this.d; this.t += dt;
+    const want = inp.throttle - inp.brake * 0.55; this.thr += clamp(want - this.thr, -dt * 2.6, dt * 1.6); this.brk = inp.brake && this.vLong > 0.5 ? inp.brake : 0;
+    this.gear = this.thr < -0.05 && this.vLong < 0.3 ? -1 : 1;
+    this.steer += clamp(inp.steer - this.steer, -dt * 3.4, dt * 3.4); this.steerAngle = -this.steer * 0.45;
+    const n = Math.max(1, Math.round(dt / (1 / 60))); const h = dt / n; for (let i = 0; i < n; i++) this.step(h, map);
+    const vt = sp.top / 3.6; this.rpm = lerp(this.rpm, (sp.idle || 800) + (sp.redline - (sp.idle || 800)) * clamp(Math.abs(this.thr) * 0.55 + Math.abs(this.vLong) / vt * 0.5, 0, 1.02), clamp(dt * 6, 0, 1));
+    this.boost = Math.max(0, this.thr); this.speed = Math.hypot(this.vx, this.vz); this.kmh = this.speed * 3.6;
+    this.skid = clamp((Math.abs(this.vLat) - 1.5) / 4, 0, 1) * clamp(this.speed / 8, 0, 1);
+    for (const w of this.wheels) w.rot += this.vLong * dt * 2;
+  }
+  step(h, map) {
+    const sp = this.spec, d = this.d, m = this.m; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const Fx = sy, Fz = cy, Lx = cy, Lz = -sy;
+    const vLong = this.vx * Fx + this.vz * Fz, vLat = this.vx * Lx + this.vz * Lz; this.vLong = vLong; this.vLat = vLat;
+    const vt = sp.top / 3.6, T = sp.thrust || 9000; const jet = !!sp.jet;
+    // planing: hull lifts out of the water above ~7 m/s, which cuts drag
+    this.plane = lerp(this.plane, clamp((Math.abs(vLong) - 5) / 7, 0, 1), clamp(h * 1.5, 0, 1));
+    const cD = T / (vt * vt); const hump = Math.exp(-(((Math.abs(vLong) - 6) / 3) ** 2)) * 0.35 * T;
+    let fL = this.thr * T * (this.thr < 0 ? 0.6 : 1) - Math.sign(vLong) * (cD * vLong * vLong + hump * (1 - this.plane) + m * 0.03 * Math.abs(vLong));
+    if (this.jump > 0) fL = this.thr * T * 0.2 - Math.sign(vLong) * cD * vLong * vLong * 0.3;
+    const keel = (jet ? 3.2 : 4.5) * (1 - this.plane * (jet ? 0.55 : 0.35)) * (this.jump > 0 ? 0.05 : 1); const fT = -vLat * m * keel;
+    this.vx += (Fx * fL + Lx * fT) / m * h; this.vz += (Fz * fL + Lz * fT) / m * h;
+    // steering: outboard / jet nozzle needs flow (speed) or thrust
+    const auth = clamp(Math.abs(vLong) / 6, 0, 1) * (jet ? 1.25 : 0.95) + Math.abs(this.thr) * (jet ? 0.6 : 0.35);
+    const yawT = this.steerAngle * auth * (vLong < -0.3 ? -1 : 1) * (this.jump > 0 ? 0.2 : 1); this.yawRate = lerp(this.yawRate, yawT * (jet ? 2.4 : 1.9), clamp(h * 2.2, 0, 1));
+    this.axLong = lerp(this.axLong, fL / m, h * 6); this.ayLat = lerp(this.ayLat, vLong * this.yawRate, h * 6);
+    const x0 = this.x, z0 = this.z; this.x += this.vx * h; this.z += this.vz * h; this.yaw += this.yawRate * h;
+    // waterline, waves and air time
+    const wl = waterAt(map, this.x, this.z); const fl = sp.float || [0.3, 0.45]; const wv = WAVE(this.x, this.z, this.t) * (map.calm ? 0.05 : 0.22);
+    const rest = (wl ?? bedAt(map, this.x, this.z)) + lerp(fl[0], fl[1], this.plane) + wv;
+    if (this.jump > 0) { this.vy -= G * h; this.y += this.vy * h; if (this.y <= rest) { if (this.vy < -4) this.events.push({ t: 'splash', v: -this.vy }); this.y = rest; this.vy = 0; this.jump = 0; } }
+    else { const slope = (WAVE(this.x + Fx * 2, this.z + Fz * 2, this.t) - WAVE(this.x, this.z, this.t)) * (map.calm ? 0.05 : 0.22) / 2; this.vy = (rest - this.y) / h * 0.15; this.y = lerp(this.y, rest, clamp(h * 8, 0, 1));
+      if (jet && vLong > 12 && slope < -0.03 && this.y > rest - 0.02 && Math.random() < h * 2.5) { this.jump = 1; this.vy = vLong * 0.07; } }
+    // attitude: bow rise on the plane, squat under power, bank into the turn
+    const pT = (Math.exp(-(((Math.abs(vLong) - 6.5) / 3.2) ** 2)) * (jet ? 0.08 : 0.13) + this.plane * 0.035) * Math.sign(vLong || 1) + this.thr * 0.025 - (this.jump > 0 ? this.vy * 0.01 : 0);
+    const wp = (WAVE(this.x + Fx * 1.6, this.z + Fz * 1.6, this.t) - WAVE(this.x - Fx * 1.6, this.z - Fz * 1.6, this.t)) * (map.calm ? 0.02 : 0.06);
+    const wr = (WAVE(this.x + Lx, this.z + Lz, this.t) - WAVE(this.x - Lx, this.z - Lz, this.t)) * (map.calm ? 0.02 : 0.05);
+    this.pitch = lerp(this.pitch, pT + wp, clamp(h * 3, 0, 1)); this.roll = lerp(this.roll, clamp(-this.ayLat * (jet ? 0.02 : 0.012), -0.28, 0.28) + wr, clamp(h * 3, 0, 1));
+    // shore, shallows and anything sticking out of the water
+    const draft = sp.draft || 0.6; const pts = [[0, d.L * 0.48], [0, -d.L * 0.45], [d.W * 0.45, d.L * 0.2], [-d.W * 0.45, d.L * 0.2], [d.W * 0.45, -d.L * 0.3], [-d.W * 0.45, -d.L * 0.3]];
+    for (const [lx, lz] of pts) {
+      const px = this.x + Lx * lx + Fx * lz, pz = this.z + Lz * lx + Fz * lz; if (this.navigable(map, px, pz, draft)) continue;
+      const nx0 = this.x - px, nz0 = this.z - pz; const nl = Math.hypot(nx0, nz0) || 1; const nx = nx0 / nl, nz = nz0 / nl;
+      this.x = x0; this.z = z0; const vn = this.vx * nx + this.vz * nz;
+      if (vn < 0) { this.vx -= vn * nx * 1.35; this.vz -= vn * nz * 1.35; this.vx *= 0.7; this.vz *= 0.7; this.scrape = 1;
+        if (-vn > 1.5) { const dlx = -(nx * Lx + nz * Lz), dlz = -(nx * Fx + nz * Fz); this.events.push({ t: 'impact', v: -vn, kind: 'rock', x: px, z: pz, lx, lz, dlx, dlz, ly: 0.2, dly: 0, nx, nz }); } }
+      break;
+    }
+    this.collide(map);
+  }
+  collide(map) {
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const r = this.d.W * 0.5; const wl = waterAt(map, this.x, this.z) ?? -1e9;
+    for (const c of map.colliders.query(this.x, this.z, this.d.L / 2 + 2, this._q || (this._q = []))) {
+      if (c.h !== undefined && c.h < wl + 0.3) continue; let nx = 0, nz = 0, dep = 0; const ex = c.y0 !== undefined && c.y0 > this.y + 1.5; if (ex) continue;
+      for (const lz of [this.d.L * 0.38, 0, -this.d.L * 0.38]) {
+        const px = this.x + sy * lz, pz = this.z + cy * lz;
+        if (c.t === 'c') { const dx = px - c.x, dz = pz - c.z; const dd = Math.hypot(dx, dz); if (dd < r + c.r && dd > 1e-4 && r + c.r - dd > dep) { nx = dx / dd; nz = dz / dd; dep = r + c.r - dd; } }
+        else if (c.t === 'b') { const dx = px - c.x, dz = pz - c.z; const u = dx * c.c + dz * c.s, v = -dx * c.s + dz * c.c; const qu = clamp(u, -c.hx, c.hx), qv = clamp(v, -c.hz, c.hz); const eu = u - qu, ev = v - qv; const dd = Math.hypot(eu, ev); if (dd < r && r - dd > dep) { if (dd > 1e-4) { const wx = eu * c.c - ev * c.s, wz = eu * c.s + ev * c.c; nx = wx / dd; nz = wz / dd; dep = r - dd; } else { const pu = c.hx - Math.abs(u), pv = c.hz - Math.abs(v); if (pu < pv) { nx = Math.sign(u) * c.c; nz = Math.sign(u) * c.s; dep = pu + r; } else { nx = -Math.sign(v) * c.s; nz = Math.sign(v) * c.c; dep = pv + r; } } } }
+        else if (c.t === 's') { const dx = c.bx - c.ax, dz = c.bz - c.az; const L2 = dx * dx + dz * dz || 1; const t = clamp(((px - c.ax) * dx + (pz - c.az) * dz) / L2, 0, 1); const ex2 = px - (c.ax + dx * t), ez = pz - (c.az + dz * t); const dd = Math.hypot(ex2, ez); if (dd < r + c.r && dd > 1e-4 && r + c.r - dd > dep) { nx = ex2 / dd; nz = ez / dd; dep = r + c.r - dd; } }
+      }
+      if (dep > 0) { this.x += nx * dep; this.z += nz * dep; const vn = this.vx * nx + this.vz * nz; if (vn < 0) { this.vx -= vn * nx * 1.3; this.vz -= vn * nz * 1.3; this.scrape = 1; if (-vn > 1.5) { const dx = -nx, dz = -nz; const lx = dx * cy - dz * sy, lz = dx * sy + dz * cy; this.events.push({ t: 'impact', v: -vn, kind: c.kind || 'metal', x: this.x - nx * r, z: this.z - nz * r, lx: lx * r, lz: lz * this.d.L * 0.45, dlx: lx, dlz: lz, ly: 0.3, dly: 0, nx, nz, col: c }); } } }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ submarine: neutral buoyancy, thrusters, seabed & shore collisions
+export class Sub {
+  constructor(spec, model) { this.spec = spec; this.car = model; this.m = spec.mass; this.d = model.dims; this.wheels = [0, 1, 2, 3].map(() => ({ rot: 0, susp: 0, surf: null, grounded: false })); this.reset(0, 0, 0, 0); }
+  reset(x, y, z, yaw) { Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, yawRate: 0, pitch: 0, roll: 0, t: 0, speed: 0, kmh: 0, vLong: 0, vLat: 0, rpm: 0, thr: 0, rotor: 0, brk: 0, gear: 1, skid: 0, boost: 0, scrape: 0, steer: 0, steerAngle: 0, axLong: 0, ayLat: 0, airborne: false, wr: 0, alt: 0, depth: 0, joyX: 0, joyY: 0, onGround: false, surfaced: true }); this.events = []; }
+  ground(map, x, z) { const w = waterAt(map, x, z); return w === null ? map.height(x, z) : w - (this.spec.surfaceY ?? 2.0); }
+  update(dt, inp, map) {
+    this.events.length = 0; this.scrape = Math.max(0, this.scrape - dt * 4); this.t += dt; const sp = this.spec, d = this.d;
+    this.joyX = lerp(this.joyX, inp.joyX || 0, 1 - Math.exp(-dt * 5)); this.joyY = lerp(this.joyY, inp.joyY || 0, 1 - Math.exp(-dt * 5));
+    const vt = sp.top / 3.6; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const Fx = sy, Fz = cy, Lx = cy, Lz = -sy;
+    let vLong = this.vx * Fx + this.vz * Fz, vLat = this.vx * Lx + this.vz * Lz;
+    const want = this.joyY * vt * (this.joyY < 0 ? 0.5 : 1); const acc = clamp((want - vLong) * 0.55, -1.6, 1.2); vLong += acc * dt; vLat *= Math.exp(-dt * 2.5);
+    this.thr = lerp(this.thr, clamp(this.joyY + Math.abs(this.joyX) * 0.3, -1, 1), 1 - Math.exp(-dt * 3)); this.rotor = Math.abs(this.thr);
+    this.yawRate = lerp(this.yawRate, -this.joyX * (0.42 + clamp(Math.abs(vLong) / vt, 0, 1) * 0.15), 1 - Math.exp(-dt * 1.6)); this.yaw += this.yawRate * dt;
+    const sy2 = Math.sin(this.yaw), cy2 = Math.cos(this.yaw); this.vx = sy2 * vLong + cy2 * vLat; this.vz = cy2 * vLong - sy2 * vLat;
+    const vyT = inp.up ? 2.6 : inp.down ? -2.6 : 0; this.vy = lerp(this.vy, vyT, 1 - Math.exp(-dt * 1.1));
+    const x0 = this.x, z0 = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
+    // surface & seabed
+    const wl = waterAt(map, this.x, this.z); const top = (wl ?? map.height(this.x, this.z) + 2) - (sp.surfaceY ?? 2.0); const bed = bedAt(map, this.x, this.z);
+    this.surfaced = this.y >= top - 0.05; if (this.y > top) { this.y = lerp(this.y, top + WAVE(this.x, this.z, this.t) * 0.15, 1 - Math.exp(-dt * 6)); if (this.vy > 0) this.vy *= Math.exp(-dt * 6); }
+    this.onGround = false; if (this.y < bed + 0.02) { if (this.vy < -1.6) this.events.push({ t: 'impact', v: -this.vy * 2.2, kind: 'rock', x: this.x, z: this.z, lx: 0, lz: 0, dlx: 0, dlz: 0, ly: 0.1, dly: 1, nx: 0, nz: 0 }); this.y = bed + 0.02; if (this.vy < 0) this.vy = 0; this.onGround = true; this.vx *= Math.exp(-dt * 2); this.vz *= Math.exp(-dt * 2); }
+    // walls: terrain rising above the hull, land, quays
+    const pts = [[0, d.L * 0.5, 1.2], [0, -d.L * 0.5, 1.2], [d.W * 0.5, 0, 1.0], [-d.W * 0.5, 0, 1.0], [0, d.L * 0.4, 0.3]];
+    for (const [lx, lz, ly] of pts) {
+      const px = this.x + Lx * lx + Fx * lz, pz = this.z + Lz * lx + Fz * lz; const w2 = waterAt(map, px, pz); const b2 = bedAt(map, px, pz);
+      if (w2 !== null && b2 < this.y + ly) continue;
+      const nx0 = this.x - px, nz0 = this.z - pz; const nl = Math.hypot(nx0, nz0) || 1; const nx = nx0 / nl, nz = nz0 / nl; this.x = x0; this.z = z0;
+      const vn = this.vx * nx + this.vz * nz; if (vn < 0) { this.vx -= vn * nx * 1.3; this.vz -= vn * nz * 1.3; this.scrape = 1; if (-vn > 1.2) { const dlx = -(nx * Lx + nz * Lz), dlz = -(nx * Fx + nz * Fz); this.events.push({ t: 'impact', v: -vn * 2.2, kind: 'rock', x: px, z: pz, lx, lz, dlx, dlz, ly: 1.2, dly: 0, nx, nz }); } }
+      if (ly < 1 && this.vy < 0.5) this.y = Math.max(this.y, Math.min(top, b2 + 0.05));
+      break;
+    }
+    Boat.prototype.collide.call(this, map);
+    this.speed = Math.hypot(this.vx, this.vz); this.kmh = this.speed * 3.6; this.vLong = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw); this.vLat = this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw);
+    this.axLong = lerp(this.axLong, acc, dt * 4); this.ayLat = lerp(this.ayLat, this.vLong * this.yawRate, dt * 4);
+    this.pitch = lerp(this.pitch, clamp(this.vy * 0.07 - acc * 0.03, -0.25, 0.25) + (this.surfaced ? Math.sin(this.t * 1.1) * 0.015 : 0), 1 - Math.exp(-dt * 2)); this.roll = lerp(this.roll, clamp(-this.ayLat * 0.06, -0.18, 0.18) + (this.surfaced ? Math.sin(this.t * 0.9 + 1) * 0.02 : 0), 1 - Math.exp(-dt * 2));
+    this.depth = Math.max(0, (wl ?? this.y) - (this.y + (sp.surfaceY ?? 2.0))); this.alt = this.depth; this.rpm = Math.abs(this.thr) * 100; this.boost = Math.abs(this.thr);
   }
 }

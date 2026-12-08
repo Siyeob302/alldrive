@@ -124,7 +124,7 @@ export const CARS = [
     inter: { leather: '#1a1a1a', stitch: '#666', trim: 'carbon', seats: 1, accent: 0x00e5ff, kind: 'formula' },
   },
   {
-    id: 'taxi', cat: '일상', kind: 'car', badge: 'K', name: '시티 택시', cls: '서울 택시', engine: '2.0L 직렬4 LPG', hp: 160, torque: 196, mass: 1550, drive: 'FWD', top: 190, z100: 9.6,
+    id: 'taxi', cat: '공공', kind: 'car', badge: 'K', name: '시티 택시', cls: '서울 택시', engine: '2.0L 직렬4 LPG', hp: 160, torque: 196, mass: 1550, drive: 'FWD', top: 190, z100: 9.6,
     desc: '지붕 표시등과 미터기가 달린 꽃담황토색 택시',
     gears: [4.4, 2.7, 1.8, 1.4, 1.0, 0.8], final: 3.65, redline: 6500, idle: 750, grip: 0.95, cgz: 0.15, hcg: 0.55, curve: 'na',
     sound: { type: 'i4', cyl: 4, rough: 0.22, formant: 0.85, turbo: 0, pops: 0, sc: 0 },
@@ -137,7 +137,7 @@ export const CARS = [
     inter: { leather: '#2a2a2c', stitch: '#555555', trim: 'alu', seats: 5, accent: 0xffaa33, meter: true },
   },
   {
-    id: 'police', cat: '특수', kind: 'car', badge: 'P', name: '폴리스 인터셉터', cls: '경찰 순찰차', engine: '3.5L V6 트윈터보', hp: 400, torque: 560, mass: 2000, drive: 'AWD', top: 240, z100: 5.4,
+    id: 'police', cat: '공공', kind: 'car', badge: 'P', name: '폴리스 인터셉터', cls: '경찰 순찰차', engine: '3.5L V6 트윈터보', hp: 400, torque: 560, mass: 2000, drive: 'AWD', top: 240, z100: 5.4,
     desc: '경광등과 사이렌(경적 버튼), 푸시바를 단 순찰차',
     gears: [4.7, 3.1, 2.1, 1.67, 1.29, 1.0, 0.84, 0.67], final: 3.15, redline: 6800, idle: 700, grip: 1.05, cgz: 0.1, hcg: 0.55, curve: 'turbo',
     sound: { type: 'v6', cyl: 6, rough: 0.25, formant: 0.95, turbo: 0.6, pops: 0.2, sc: 0 }, siren: true,
@@ -176,7 +176,20 @@ export const CARS = [
     inter: { leather: '#8a6f55', stitch: '#e8d9b5', trim: 'wood', seats: 5, accent: 0xffbb66 },
   },
   {
-    id: 'bus', cat: '특수', kind: 'car', badge: 'B', name: '시티 버스', cls: '저상 시내버스', engine: '11L 직렬6 디젤', hp: 340, torque: 1600, mass: 11500, drive: 'RWD', top: 100, z100: 26,
+    id: 'ambulance', cat: '공공', kind: 'car', badge: 'A', name: '119 구급차', cls: '구급차', engine: '2.5L 직렬4 디젤', hp: 175, torque: 430, mass: 2700, drive: 'RWD', top: 165, z100: 12.5,
+    desc: '경광등과 사이렌(경적 버튼)을 단 119 구급차',
+    gears: [4.2, 2.5, 1.6, 1.2, 1.0, 0.8], final: 3.9, redline: 4500, idle: 750, grip: 0.94, cgz: 0.1, hcg: 0.85, curve: 'turbo',
+    sound: { type: 'diesel', cyl: 4, rough: 0.7, formant: 0.65, turbo: 0.5, pops: 0, sc: 0 }, siren: true,
+    paints: ['#f6f6f3', '#fdf3e6'], metal: 0.15,
+    shape: { L: 5.0, W: 1.96, clear: 0.2, zf: 1.62, zr: -1.55, wr: 0.36, ww: 0.23, track: 1.68, liftF: 0.16, liftR: 0.14,
+      belt: [[0, .86], [.03, 1.02], [.5, 1.04], [.82, 1.04], [.9, 1.0], [.97, .86], [1, .7]],
+      pf: 6, pr: 14, hf: 4, hr: 12, n: 6, tumble: .05, tuck: .12, flare: .02, rock: .2,
+      cab: { r0: .02, r1: .04, f1: .84, f0: .93, h: 1.0, base: .94, top: .9, b: .68, pillars: [.48, .28], rf: .18, rp: 1, fp: 1.2, crown: .01 } },
+    style: { hl: 'round', hlX: .7, hlY: .8, tl: 'vertical', tlY: 1.0, grille: 'big', gY: .66, rim: 'dish', rimCol: 0xf2f0ea, caliper: 0x333333, rimFrac: 0.62, livery: 'ambulance', lightbar: true, bumpers: true, exhaust: 1 },
+    inter: { leather: '#8a6f55', stitch: '#e8d9b5', trim: 'wood', seats: 5, accent: 0xffbb66 },
+  },
+  {
+    id: 'bus', cat: '공공', kind: 'car', badge: 'B', name: '시티 버스', cls: '저상 시내버스', engine: '11L 직렬6 디젤', hp: 340, torque: 1600, mass: 11500, drive: 'RWD', top: 100, z100: 26,
     desc: 'LED 행선지 표시기, 승객석과 손잡이 기둥까지 갖춘 버스',
     gears: [3.4, 1.9, 1.4, 1.0, 0.75, 0.62], final: 5.4, redline: 2600, idle: 600, grip: 0.9, cgz: -0.4, hcg: 1.1, curve: 'turbo', governor: 100, maxSteer: 0.62, susp: { sag: 0.13, travel: 0.15 },
     sound: { type: 'diesel', cyl: 6, rough: 0.6, formant: 0.5, turbo: 0.4, pops: 0, sc: 0 }, airbrake: true,
@@ -840,6 +853,10 @@ function liveryTex(kind, flip, aspect) {
       const g = x.createLinearGradient(0, 0, len, 0); g.addColorStop(0, '#fff3a0'); g.addColorStop(0.35, '#ffb000'); g.addColorStop(0.75, '#ff4a00'); g.addColorStop(1, '#b30000'); x.fillStyle = g; x.fill(); x.lineWidth = 5; x.strokeStyle = 'rgba(20,0,0,.8)'; x.stroke(); }
   } else if (kind === 'stripe') {
     x.fillStyle = '#f4f1ea'; x.fillRect(0, H * 0.2, W, H * 0.5); x.fillStyle = '#e8792b'; x.fillRect(0, H * 0.74, W, H * 0.07); x.fillStyle = '#2c3e50'; x.fillRect(0, H * 0.84, W, H * 0.04);
+  } else if (kind === 'ambulance') {
+    x.fillStyle = '#e8581c'; x.fillRect(0, H * 0.56, W, H * 0.14); x.fillStyle = '#1f6fd1'; x.fillRect(0, H * 0.72, W, H * 0.05);
+    x.fillStyle = '#e8581c'; x.font = `900 ${H * 0.3 | 0}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText('119 구급대', W * (flip ? 0.36 : 0.06), H * 0.34);
+    const cx = W * (flip ? 0.16 : 0.84), cy = H * 0.34, rr = H * 0.2; x.fillStyle = '#1f6fd1'; for (let k = 0; k < 3; k++) { x.save(); x.translate(cx, cy); x.rotate(k * Math.PI / 3); x.fillRect(-rr * 0.28, -rr, rr * 0.56, rr * 2); x.restore(); } x.strokeStyle = '#fff'; x.lineWidth = H * 0.025; x.beginPath(); x.moveTo(cx, cy + rr * 0.7); x.lineTo(cx, cy - rr * 0.7); x.stroke();
   } else if (kind === 'bus') {
     x.fillStyle = '#ffffff'; x.font = `900 ${H * 0.5 | 0}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText('152', W * 0.03, H * 0.5); x.font = `700 ${H * 0.24 | 0}px sans-serif`; x.fillText('시내버스  ·  시청 ↔ 강남역', W * 0.3, H * 0.52);
   } else if (kind === 'door') {
@@ -888,7 +905,7 @@ function buildExtras(spec, k) {
     const board = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ map: bt, roughness: 0.25 })); board.position.set(0.15, y + 0.03, zOf(tm)); board.castShadow = true; body.add(board);
   }
   if (st.livery) {
-    const lv = st.livery; const spots = { police: [0.05 * L, 0.66, L * 0.72, 0.4], taxi: [0.05, 0.66, 1.9, 0.38], flames: [L * 0.14, S.clear + 0.5, L * 0.8, 0.62], stripe: [0, 0.94, L * 0.98, 0.34] }[lv];
+    const lv = st.livery; const spots = { police: [0.05 * L, 0.66, L * 0.72, 0.4], taxi: [0.05, 0.66, 1.9, 0.38], flames: [L * 0.14, S.clear + 0.5, L * 0.8, 0.62], stripe: [0, 0.94, L * 0.98, 0.34], ambulance: [0.02, 1.0, L * 0.96, 0.62] }[lv];
     for (const dir of ['left', 'right']) { const [cz, cy, w, h] = spots; const r = decal(dir, dir === 'left' ? cz : -cz, cy, w, h, liveryTex(lv, dir === 'right', w / h), null, 40, 10, { metalness: 0.15, roughness: 0.32, alphaTest: 0.3 }); if (r) r.mesh.renderOrder = 1; }
     if (lv === 'police') decal('front', 0, st.gY + 0.19, 0.42, 0.085, { map: textCanvas(512, 100, (x, w, h) => { x.fillStyle = '#1a4aa8'; x.font = '900 70px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('POLICE', w / 2, h / 2); }) }, null, 10, 3, { alphaTest: 0.3, metalness: 0.1 });
   }
@@ -1058,7 +1075,7 @@ export function repairCar(car) {
   for (const lg of car.lampGroups) { if (!lg.broken) continue; lg.broken = false; for (const m of lg.mats) { m.userData.broken = false; m.color.setHex(m.userData.c0 ?? 0xffffff); } if (lg.home) { lg.g.position.copy(lg.home.p); lg.g.quaternion.copy(lg.home.q); } }
   for (const gm of car.glassParts) { gm.userData.cracked = false; if (gm.userData.crack) gm.userData.crack.visible = false; }
   for (const w of car.wheels) w.misalign = 0;
-  Object.assign(car.damage, { front: 0, rear: 0, left: 0, right: 0, total: 0 }); car.dmgE = null;
+  Object.assign(car.damage, { front: 0, rear: 0, left: 0, right: 0, top: 0, total: 0 }); car.dmgE = null;
 }
 export function snapshotHomes(car) { for (const lg of car.lampGroups) lg.home = { p: lg.g.position.clone(), q: lg.g.quaternion.clone() }; }
 

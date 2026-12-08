@@ -1,6 +1,6 @@
-// REAL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
-const VERSION = 'realdrive-v7';
-const CORE = ['./', './index.html', './manifest.webmanifest', './main.js', './cars.js', './vehicles2.js', './maps.js', './physics.js', './audio.js', './util.js', './vehicles3.js', './net.js', './icon-192.png', './icon-512.png'];
+// ALL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
+const VERSION = 'alldrive-v16';
+const CORE = ['./', './index.html', './manifest.webmanifest', './main.js', './cars.js', './vehicles2.js', './maps.js', './physics.js', './audio.js', './util.js', './vehicles3.js', './vehicles4.js', './net.js', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

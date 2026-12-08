@@ -25,7 +25,7 @@ export const EXTRA2 = [
     style: { hlY: 0.3, tlY: 0.3 }, inter: { accent: 0xffa040 },
   },
   {
-    id: 'dumptruck', v3: true, cat: '특수', kind: 'truck', badge: 'D', name: '타이탄 25T', cls: '덤프트럭', engine: '12.7L 직렬6 디젤', hp: 440, torque: 2200, mass: 14000, drive: 'RWD', top: 100, z100: 32,
+    id: 'dumptruck', v3: true, cat: '공사', kind: 'truck', badge: 'D', name: '타이탄 25T', cls: '덤프트럭', engine: '12.7L 직렬6 디젤', hp: 440, torque: 2200, mass: 14000, drive: 'RWD', top: 100, z100: 32,
     desc: '6×4 덤프트럭. 경적 버튼으로 적재함을 올리고 내려요',
     gears: [9.5, 6.8, 4.9, 3.6, 2.6, 1.9, 1.4, 1.0], final: 4.1, redline: 2300, idle: 600, grip: 0.92, cgz: -0.5, hcg: 1.5, curve: 'turbo', governor: 100, maxSteer: 0.55, susp: { sag: 0.12, travel: 0.17 },
     sound: { type: 'diesel', cyl: 6, rough: 0.7, formant: 0.45, turbo: 0.55, pops: 0, sc: 0 }, airbrake: true, dump: true,

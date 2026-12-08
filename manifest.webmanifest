@@ -1,7 +1,7 @@
 {
-  "name": "리얼 드라이브",
-  "short_name": "리얼드라이브",
-  "description": "자동차·오토바이·헬기로 9개 맵을 달리는 3D 운전 게임",
+  "name": "ALL DRIVE",
+  "short_name": "ALL DRIVE",
+  "description": "자동차·오토바이·비행기·배·잠수정으로 13개 맵을 달리고 친구와 대결하는 3D 운전 게임",
   "lang": "ko",
   "id": "./",
   "start_url": "./",

@@ -21,7 +21,7 @@ function peerOpts() {
 const ERR = { 'unavailable-id': '이미 쓰고 있는 방 번호예요', 'peer-unavailable': '그 번호의 방을 찾지 못했어요', network: '인터넷 연결을 확인해 주세요', 'server-error': '연결 서버에 문제가 있어요. 잠시 후 다시 해 보세요', 'socket-error': '연결 서버에 닿지 못했어요', 'socket-closed': '연결 서버와 끊어졌어요', 'browser-incompatible': '이 브라우저는 멀티를 지원하지 않아요', 'webrtc': '상대와 직접 연결하지 못했어요. 다른 네트워크(와이파이)로 해 보세요' };
 
 export const net = {
-  on: false, host: false, code: '', id: '', me: null, players: new Map(), room: { map: null, tod: null, started: false },
+  on: false, host: false, code: '', id: '', me: null, players: new Map(), room: {},
   peer: null, conns: new Map(), hostConn: null, status: '',
   onMessage: null, onPlayers: null, onClose: null, onStatus: null,
   setStatus(s) { this.status = s; this.onStatus && this.onStatus(s); },
@@ -50,7 +50,7 @@ export const net = {
     });
     this.hostConn = c; this.code = code; this.on = true; this.host = false; this.me = { ...me, id: this.id };
     c.on('data', (d) => this.fromHost(d));
-    c.on('close', () => this.lost('방장이 방을 닫았어요'));
+    c.on('close', () => this.lost('방을 만든 친구가 나가서 방이 닫혔어요'));
     this.peer.on('error', (e) => { if (e.type === 'network' || e.type === 'disconnected') this.setStatus('연결이 불안정해요…'); });
     c.send({ t: 'hello', p: this.me });
     this.setStatus('방 ' + code + ' 참가 중'); return code;
@@ -74,7 +74,7 @@ export const net = {
   drop(id) { if (!this.conns.has(id) && !this.players.has(id)) return; this.conns.delete(id); if (this.players.delete(id)) { this.broadcast({ t: 'leave', id }); this.onMessage && this.onMessage(id, 'leave', {}); this.changed(); } },
   fromClient(id, d, conn) {
     if (!d || typeof d !== 'object') return;
-    if (d.t === 'hello') { if (this.players.size >= MAX) { try { conn.send({ t: 'full' }); } catch (_) { } setTimeout(() => conn.close(), 300); return; } this.conns.set(id, conn); const p = { ...(d.p || {}), id }; p.name = String(p.name || '드라이버').slice(0, 12); this.players.set(id, p); const c = conn; if (c) c.send({ t: 'welcome', you: id, players: [...this.players.values()], room: this.room }); this.broadcast({ t: 'join', p }, id); this.changed(); return; }
+    if (d.t === 'hello') { const cap = Math.min(MAX, this.room.size || MAX); const busy = this.room.mode === 'race' && this.room.state && this.room.state !== 'lobby'; if (this.players.size >= cap || busy) { try { conn.send({ t: busy ? 'busy' : 'full' }); } catch (_) { } setTimeout(() => conn.close(), 300); return; } this.conns.set(id, conn); const p = { ...(d.p || {}), id }; p.name = String(p.name || '드라이버').slice(0, 12); this.players.set(id, p); const c = conn; if (c) c.send({ t: 'welcome', you: id, players: [...this.players.values()], room: this.room }); this.broadcast({ t: 'join', p }, id); this.changed(); return; }
     if (!this.players.has(id)) return;
     if (d.t === 'info') { Object.assign(this.players.get(id), d.p || {}, { id }); this.broadcast({ t: 'info', p: this.players.get(id) }, id); this.changed(); this.onMessage && this.onMessage(id, 'info', this.players.get(id)); return; }
     if (d.t === 'ping') { const c = this.conns.get(id); if (c) c.send({ t: 'pong', ts: d.ts }); return; }
@@ -85,7 +85,8 @@ export const net = {
   fromHost(d) {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'welcome') { this.id = d.you; this.players.clear(); for (const p of d.players) this.players.set(p.id, p); this.room = d.room || this.room; this.changed(); this.onMessage && this.onMessage('host', 'welcome', this.room); return; }
-    if (d.t === 'full') { this.lost('방이 꽉 찼어요 (최대 ' + MAX + '명)'); return; }
+    if (d.t === 'full') { this.lost('방이 꽉 찼어요'); return; }
+    if (d.t === 'busy') { this.lost('지금 대결 중인 방이에요 · 끝나면 다시 들어와 주세요'); return; }
     if (d.t === 'join' || d.t === 'info') { this.players.set(d.p.id, d.p); this.changed(); if (d.t === 'info') this.onMessage && this.onMessage(d.p.id, 'info', d.p); return; }
     if (d.t === 'leave') { this.players.delete(d.id); this.changed(); this.onMessage && this.onMessage(d.id, 'leave', {}); return; }
     if (d.t === 'room') { this.room = d; this.onMessage && this.onMessage('host', 'room', d); return; }
@@ -105,7 +106,7 @@ export const net = {
   leave(silent) {
     const was = this.on; this.on = false; this.host = false; this.code = '';
     try { if (this.hostConn) this.hostConn.close(); } catch (_) { } for (const c of this.conns.values()) { try { c.close(); } catch (_) { } }
-    this.conns.clear(); this.hostConn = null; this.players.clear(); this.room = { map: null, tod: null, started: false };
+    this.conns.clear(); this.hostConn = null; this.players.clear(); this.room = {};
     if (this.peer) { try { this.peer.destroy(); } catch (_) { } this.peer = null; }
     if (was && !silent) this.changed(); this.setStatus('');
   },
