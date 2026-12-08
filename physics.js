@@ -44,7 +44,7 @@ export class Vehicle {
     const su = spec.susp || {}; this.sag = su.sag || 0.11; this.travel = su.travel || 0.14; this.k = this.m * G / 4 / this.sag; this.cDamp = 2 * 0.38 * Math.sqrt(this.k * this.m / 4);
     this.Iyaw = this.m * (d.L * d.L + d.W * d.W) / 12 * 1.05; this.Ip = this.m * (d.L * d.L + 1.3) / 12; this.Ir = this.m * (d.W * d.W + 1.0) / 12;
     this.ev = !!spec.ev; this.curve = CURVES[spec.curve] || CURVES.na;
-    this.Tmax = spec.torque; this.redline = spec.redline; this.idle = spec.idle || 0;
+    this.shiftDur = spec.shiftT ?? (spec.airbrake ? 0.75 : spec.sound && spec.sound.type === 'diesel' ? 0.35 : 0.16); this.Tmax = spec.torque; this.redline = spec.redline; this.idle = spec.idle || 0;
     this.Pev = spec.hp * 745.7;
     // peak power -> drag area so the car tops out near spec top speed
     this.pedal = spec.pedal || null; let Pp = this.pedal ? this.pedal.P : this.Pev; if (!this.ev && !this.pedal) { Pp = 0; for (let r = 1000; r <= this.redline; r += 100) Pp = Math.max(Pp, this.torqueAt(r, 1) * r * Math.PI / 30); }
@@ -146,11 +146,11 @@ export class Vehicle {
     if (this.shiftT > 0) { this.shiftT -= dt; return; }
     if (this.gear > 0 && this.shiftCool <= 0) {
       const ng = sp.gears.length;
-      if (this.rpm > this.redline * 0.965 && this.gear < ng && this.thr > 0.2) { this.gear++; this.shiftT = 0.16; this.shiftCool = 0.6; this.events.push({ t: 'shift', up: true }); }
+      if (this.rpm > this.redline * 0.965 && this.gear < ng && this.thr > 0.2) { this.gear++; this.shiftT = this.shiftDur; this.shiftCool = 0.6; this.events.push({ t: 'shift', up: true }); }
       else if (this.gear > 1) {
         const lower = this.wheelRpm(this.gear - 1);
         const down = this.thr > 0.6 ? 0.62 : 0.38;
-        if (this.rpm < this.redline * down && lower < this.redline * 0.88) { this.gear--; this.shiftT = 0.12; this.shiftCool = 0.5; this.events.push({ t: 'shift', up: false }); }
+        if (this.rpm < this.redline * down && lower < this.redline * 0.88) { this.gear--; this.shiftT = this.shiftDur * 0.75; this.shiftCool = 0.5; this.events.push({ t: 'shift', up: false }); }
       }
     }
   }
@@ -178,6 +178,7 @@ export class Vehicle {
     if (this.ev && thr === 0) Teng = -this.Tmax * 0.14 * clamp(speed / 10, 0, 1); // regen
     const dmg = this.car.damage; Teng *= thr > 0 ? (1 - clamp(dmg.front * 0.35 + dmg.total * 0.2, 0, 0.6)) : 1;
     if (sp.governor && this.kmh > sp.governor) thr = 0;
+    this.load = thr;
     let Fdrive = Teng * this.ratio() * 0.88 / this.wr * (this.gear < 0 ? -1 : 1);
     if (this.pedal) { Fdrive = thr * Math.min(this.pedal.P / Math.max(speed, 1), this.pedal.F); this.rpm = thr > 0 ? clamp(speed / (2 * Math.PI * this.wr) * 60 / 2.9, 40, 130) : 0; }
     if (thr === 0 && Math.abs(vLong) < 1.5 && !this.ev && !this.pedal) Fdrive = 0;
@@ -203,7 +204,7 @@ export class Vehicle {
     this.airborne = grounded === 0;
     // ---------- tires
     let fxW = 0, fzW = 0, tq = 0, fLongTot = 0, fLatTot = 0; let skid = 0, spinA = 0;
-    const brakeTot = m * G * 1.3 * this.brk;
+    const brakeTot = m * G * (sp.airbrake ? 0.72 : 1.3) * this.brk;
     for (let i = 0; i < 4; i++) {
       const w = W[i]; if (!w.grounded) { w.slip = 0; w.spin = 0; continue; }
       const surf = w.surf; const mu = sp.grip * surf.grip * (w.front ? 1.0 : 0.985);
@@ -235,6 +236,10 @@ export class Vehicle {
       w.rot += (spin > 0 ? vl / this.wr * (1 + spin * 4) + Math.sign(Fdrive) * spin * 30 : vl / this.wr) * h;
     }
     this.skid = skid; this.spinAmt = lerp(this.spinAmt, spinA, h * 10);
+    // roll stability: a tall vehicle cannot corner harder than its tipping limit (track / 2·CG height) -
+    // instead of lifting and hopping it slides wide, like a truck with roll-stability control
+    if (grounded && sp.kind !== 'bike' && sp.kind !== 'bicycle') { const ssf = (this.d.track || 1.6) / (2 * Math.max(0.2, sp.hcg || 0.5)); const cap = m * G * ssf * 1.02; const aL = Math.abs(fLatTot);
+      if (aL > cap) { const k = cap / aL, ex = fLatTot * (1 - k); fxW -= ex * Lx; fzW -= ex * Lz; tq *= k; fLatTot *= k; } }
     // slope + aero + rolling
     if (grounded) {
       const dF = ((hg[0] + hg[1]) - (hg[2] + hg[3])) / 2 / this.wb, dL = ((hg[0] + hg[2]) - (hg[1] + hg[3])) / 2 / (this.d.track || 1.6);
@@ -252,7 +257,9 @@ export class Vehicle {
     tP += fLongTot * this.hcg; tR += fLatTot * this.hcg;
     this.pitchRate += (tP / this.Ip) * h; this.pitchRate *= 1 - h * 1.5; this.pitch += this.pitchRate * h;
     this.rollRate += (tR / this.Ir - this.roll * 40) * h; this.rollRate *= 1 - h * 2; this.roll += this.rollRate * h;
-    this.pitch = clamp(this.pitch, -0.35, 0.35); this.roll = clamp(this.roll, -0.3, 0.3);
+    // body lean limits act as soft stops: no bounce-back energy (it used to launch tall trucks in hard turns)
+    if (Math.abs(this.pitch) > 0.35) { this.pitch = Math.sign(this.pitch) * 0.35; if (this.pitchRate * this.pitch > 0) this.pitchRate = 0; }
+    if (Math.abs(this.roll) > 0.3) { this.roll = Math.sign(this.roll) * 0.3; if (this.rollRate * this.roll > 0) this.rollRate = 0; }
     // planar integrate
     this.vx += fxW / m * h; this.vz += fzW / m * h; this.yawRate += tq / this.Iyaw * h;
     if (this.airborne) this.yawRate *= 1 - h * 0.5;

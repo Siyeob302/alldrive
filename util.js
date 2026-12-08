@@ -260,6 +260,12 @@ export const TEX = {
       for (let j = 0; j < 16; j++) { x.fillStyle = '#3c424c'; x.fillRect(0, j * 16 + 12, 512, 4); for (let i = 0; i < 64; i++) { if (r() < 0.82) { x.fillStyle = `hsl(${r() * 360},${40 + r() * 50}%,${35 + r() * 40}%)`; x.fillRect(i * 8 + 1, j * 16 + 3, 6, 9); x.fillStyle = `hsl(25,${30 + r() * 30}%,${50 + r() * 30}%)`; x.fillRect(i * 8 + 2, j * 16, 4, 4); } } }
       return tex(c); });
   },
+  terrace() { // stadium tier top: concrete with rows of plastic seats (people stand in 3D on top)
+    return memo('terrace', () => { const c = cv(512, 256); const x = c.getContext('2d'); const r = rng(8); x.fillStyle = '#5b6068'; x.fillRect(0, 0, 512, 256);
+      for (let i = 0; i < 3000; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + r() * 0.05})`; x.fillRect(r() * 512, r() * 256, 2, 2); }
+      for (let j = 0; j < 8; j++) { x.fillStyle = '#4a4f57'; x.fillRect(0, j * 32 + 26, 512, 6); for (let i = 0; i < 32; i++) { x.fillStyle = r() < 0.08 ? '#d8dbe0' : '#1f5fb0'; x.fillRect(i * 16 + 2, j * 32 + 6, 12, 14); x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(i * 16 + 2, j * 32 + 18, 12, 2); } }
+      return tex(c); });
+  },
   sprite() {
     return memo('sprite', () => { const c = cv(128); const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return tex(c, { wrap: false }); });
   },

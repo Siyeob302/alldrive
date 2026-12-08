@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { TEX, clamp, lerp } from './util.js';
-import { shared, rod, canvasScreen, flattenByMaterial } from './cars.js';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK } from './cars.js';
 import { buildRider, H } from './vehicles2.js';
 const { loft, box, tube, V, emissive, tireGeo, discGeo, finish } = H;
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const physPaint = (spec, opt, o = {}) => new THREE.MeshPhysicalMaterial({ color: new THREE.Color(opt.paint || spec.paints[0]), metalness: spec.metal ?? 0.3, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.08, ...o });
 const glassM = () => new THREE.MeshPhysicalMaterial({ color: 0x1b2836, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
-function interStub(eye, extra = {}) { return Object.assign({ group: new THREE.Group(), steer: new THREE.Group(), cluster: canvasScreen(512, 200), screen: canvasScreen(64, 64), eye, mirrorMat: new THREE.MeshBasicMaterial(), mirrorMesh: new THREE.Object3D(), mirrorPos: V(0, 0, 0), accent: std({ emissive: 0xffb020 }), noMirror: true, hideInFP: [] }, extra); }
+function interStub(eye, extra = {}) { if (extra.steer && extra.steer.userData.drv && !extra.driver) extra.driver = extra.steer.userData.drv; return Object.assign({ group: new THREE.Group(), steer: new THREE.Group(), cluster: canvasScreen(512, 200), screen: canvasScreen(64, 64), eye, mirrorMat: new THREE.MeshBasicMaterial(), mirrorMesh: new THREE.Object3D(), mirrorPos: V(0, 0, 0), accent: std({ emissive: 0xffb020 }), noMirror: true, hideInFP: [] }, extra); }
 function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
 let TRACK = null; function trackTex() { if (TRACK) return TRACK; TRACK = canvasTex(64, 256, (x, w, h) => { x.fillStyle = '#1c1d1f'; x.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { const g = x.createLinearGradient(0, i * 16, 0, i * 16 + 16); g.addColorStop(0, '#45484d'); g.addColorStop(0.5, '#2a2c30'); g.addColorStop(1, '#111214'); x.fillStyle = g; x.fillRect(0, i * 16 + 2, w, 12); x.fillStyle = '#5c6067'; x.fillRect(w * 0.42, i * 16 + 4, w * 0.16, 8); } }); return TRACK; }
 const LIGHT = (col = 0xfff4e0, i = 1.2) => emissive(col, i);
@@ -26,14 +26,26 @@ export const EXTRA3 = [
     desc: '40피트 컨테이너를 끄는 대형 트레일러. 꺾이며 따라오는 트레일러', gears: [12, 9, 6.6, 4.9, 3.6, 2.7, 2.0, 1.5, 1.15, 0.86], final: 3.4, redline: 2200, idle: 600, grip: 0.95, cgz: -0.2, hcg: 1.4, curve: 'turbo', governor: 110, maxSteer: 0.6, susp: { sag: 0.12, travel: 0.16 },
     sound: { ...diesel, formant: 0.4 }, airbrake: true, paints: ['#c8102e', '#1b3a6b', '#e8e8e8', '#121314', '#2e7d32', '#e07a2f'], metal: 0.45,
     shape: { L: 7.2, W: 2.5, wr: 0.53, ww: 0.32, zf: 2.6, zr: -1.9, track: 2.05, clear: 0.33, H: 3.9 }, style: { hlY: 1.1, tlY: 1.0 }, inter: { accent: 0x40c8ff } },
-  { id: 'forklift', v4: true, cat: '운반', kind: 'truck', rearSteer: true, badge: 'F', name: '리프트 마스터', cls: '지게차', engine: '전기 모터 24kW', hp: 32, torque: 200, mass: 4200, drive: 'FWD', top: 20, z100: 99, ev: true,
+  { id: 'forklift', v4: true, cat: '운반', kind: 'truck', rearSteer: true, badge: 'F', name: '리프트 마스터', cls: '지게차', engine: '전기 모터 24kW', hp: 32, torque: 200, mass: 4200, governor: 20, drive: 'FWD', top: 20, z100: 99, ev: true,
     desc: '뒷바퀴로 꺾는 지게차. 경적 버튼을 누르면 포크가 올라가요', gears: [1], final: 14, redline: 4500, idle: 0, grip: 1.0, cgz: -0.3, hcg: 0.7, curve: 'na', maxSteer: 0.85, susp: { sag: 0.03, travel: 0.04 },
     sound: { type: 'ev' }, action: ['포크 올리는 중', '포크 내리는 중'], paints: ['#f2b400', '#d23a2a', '#2f6fd1', '#2e7d32'], metal: 0.3,
     shape: { L: 3.4, W: 1.2, wr: 0.32, ww: 0.24, zf: 0.75, zr: -0.75, track: 0.98, clear: 0.12, H: 2.2 }, style: { hlY: 2.05, tlY: 0.9 }, inter: { accent: 0xffb020 } },
-  { id: 'firetruck', v4: true, cat: '공공', kind: 'truck', badge: 'F', name: '119 소방차', cls: '사다리 소방차', engine: '11L 직렬6 디젤', hp: 480, torque: 2200, mass: 19000, drive: 'RWD', top: 110, z100: 30,
+  { id: 'firetruck', v4: true, cat: '공공', kind: 'truck', badge: 'F', name: '119 소방차', cls: '사다리 소방차', engine: '11L 직렬6 디젤', hp: 480, torque: 2200, mass: 19000, drive: 'RWD', top: 110, z100: 34,
     desc: '사다리와 경광등을 단 소방차. 경적 버튼으로 사이렌', gears: [9.5, 6.8, 4.9, 3.6, 2.6, 1.9, 1.4, 1.0], final: 4.0, redline: 2300, idle: 600, grip: 0.95, cgz: -0.3, hcg: 1.5, curve: 'turbo', governor: 110, maxSteer: 0.6, susp: { sag: 0.12, travel: 0.16 },
     sound: diesel, siren: true, airbrake: true, paints: ['#c8102e', '#e8581c'], metal: 0.4,
     shape: { L: 9.2, W: 2.5, wr: 0.55, ww: 0.32, zf: 3.1, zr: -2.4, track: 2.05, clear: 0.35, H: 3.6 }, style: { hlY: 1.0, tlY: 1.0 }, inter: { accent: 0xff3030 } },
+  { id: 'garbage', v4: true, cat: '공공', kind: 'truck', badge: 'G', name: '클린 시티', cls: '쓰레기 수거차', engine: '7.7L 직렬6 디젤', hp: 300, torque: 1100, mass: 15000, drive: 'RWD', top: 90, z100: 30,
+    desc: '뒤쪽 투입구로 쓰레기를 꾹꾹 눌러 담는 청소차', gears: [6.5, 4.2, 2.8, 1.9, 1.35, 1.0], final: 4.5, redline: 2400, idle: 600, grip: 0.92, cgz: -0.3, hcg: 1.45, curve: 'turbo', governor: 90, maxSteer: 0.6, susp: { sag: 0.12, travel: 0.16 },
+    sound: diesel, airbrake: true, paints: ['#2e8b3a', '#f2f2f2', '#1f6fd1', '#f2b400'], metal: 0.3,
+    shape: { L: 8.0, W: 2.5, wr: 0.52, ww: 0.32, zf: 2.6, zr: -2.2, track: 2.05, clear: 0.33, H: 3.5 }, style: { hlY: 1.1, tlY: 1.0 }, inter: { accent: 0x40ff80 } },
+  { id: 'tractor', v4: true, cat: '특수', kind: 'truck', badge: 'T', name: '그린 팜 트랙터', cls: '농업용 트랙터', engine: '4.5L 직렬4 디젤', hp: 125, torque: 520, mass: 4800, drive: 'AWD', top: 40, z100: 99, governor: 40,
+    desc: '커다란 뒷바퀴로 밭도 언덕도 거뜬한 트랙터', gears: [7, 5, 3.5, 2.5], final: 7.5, redline: 2400, idle: 800, grip: 1.15, cgz: -0.2, hcg: 1.0, curve: 'turbo', maxSteer: 0.6, susp: { sag: 0.06, travel: 0.1 },
+    sound: { type: 'diesel', cyl: 4, rough: 0.8, formant: 0.55, turbo: 0.2, pops: 0, sc: 0 }, paints: ['#2e8b3a', '#c8102e', '#1f5fb0', '#f2b400'], metal: 0.2,
+    shape: { L: 4.3, W: 2.25, wr: 0.85, ww: 0.5, zf: 1.35, zr: -0.95, track: 1.75, clear: 0.45, H: 2.95 }, style: { hlY: 1.6, tlY: 1.4 }, inter: { accent: 0xffb020 } },
+  { id: 'atv', v4: true, cat: '특수', kind: 'kart', badge: 'Q', name: '머드 쿼드', cls: 'ATV 사륜 바이크', engine: '450cc 단기통', hp: 45, torque: 42, mass: 300, drive: 'AWD', top: 100, z100: 6.5,
+    desc: '울퉁불퉁 흙길도 신나게 달리는 네 바퀴 오토바이', gears: [2.6, 1.8, 1.4, 1.15, 0.95], final: 10.5, redline: 9000, idle: 1500, grip: 1.15, cgz: 0, hcg: 0.55, curve: 'na', maxSteer: 0.55, susp: { sag: 0.06, travel: 0.12 },
+    sound: { type: 'i4', cyl: 1, rough: 0.5, formant: 2.0, turbo: 0, pops: 0.4, sc: 0, bike: true }, paints: ['#ff6a00', '#2e8b3a', '#1f5fb0', '#d40d1f', '#f5d90a', '#e8e8e8'], metal: 0.2,
+    shape: { L: 2.1, W: 1.2, wr: 0.3, ww: 0.24, zf: 0.62, zr: -0.6, track: 1.0, clear: 0.28, H: 1.25 }, style: { hlY: 0.8, tlY: 0.75 }, inter: { accent: 0xff6a00 } },
   { id: 'speedboat', v4: true, cat: '바다', kind: 'boat', badge: 'B', name: '오션 러너', cls: '스피드 보트', engine: '트윈 300마력 선외기', hp: 600, torque: 0, mass: 2400, drive: '프로펠러', top: 95, z100: '—',
     desc: '물 위를 미끄러지는 스피드 보트. 바다·강·호수가 있는 맵에서 출발', gears: [1], final: 1, redline: 6000, idle: 800, grip: 1, cgz: 0, hcg: 0.6, curve: 'na', thrust: 16000,
     sound: { type: 'v8', cyl: 8, rough: 0.3, formant: 0.8, turbo: 0, pops: 0.1, sc: 0 }, paints: ['#f4f4f4', '#1b3a6b', '#c8102e', '#121314', '#f2b400'], metal: 0.2,
@@ -48,7 +60,7 @@ export const EXTRA3 = [
     shape: { L: 6.2, W: 2.6, wr: 0, ww: 0.1, zf: 1.5, zr: -1.5, track: 2, clear: 0, H: 2.8 }, style: { hlY: 1.3, tlY: 1.3 }, inter: { accent: 0x40c8ff } },
 ];
 export function buildExtra4(spec, opt = {}) {
-  return ({ excavator: buildExcavator, mixer: buildMixer, semi: buildSemi, forklift: buildForklift, firetruck: buildFire, speedboat: buildSpeedboat, jetski: buildJetski, submarine: buildSub })[spec.id](spec, opt);
+  return ({ excavator: buildExcavator, mixer: buildMixer, semi: buildSemi, forklift: buildForklift, firetruck: buildFire, speedboat: buildSpeedboat, jetski: buildJetski, submarine: buildSub, garbage: buildGarbage, tractor: buildTractor, atv: buildATV })[spec.id](spec, opt);
 }
 
 // ------------------------------------------------------------------ shared truck parts
@@ -76,10 +88,11 @@ function truckCab(body, paint, o) {
   for (const [a0, a1] of [[0.26, 0.355], [0.645, 0.74]]) body.add(new THREE.Mesh(cab.patch(0.3, 0.95, a0, a1, 12, 6), glass));
   const lining = std({ color: 0x3a3d42, roughness: 0.85, side: THREE.BackSide }); for (const [t0, t1, a0, a1] of SH) { const lm = new THREE.Mesh(cab.patch(t0, t1, a0, a1, 10, 10), lining); lm.scale.set(0.99, 0.997, 0.997); body.add(lm); }
   const ws = new THREE.Mesh(new THREE.PlaneGeometry(hw * 1.76, flat ? 1.15 : 0.85), glass); ws.position.set(0, top - (flat ? 0.95 : 0.5), z1 - (flat ? 0.02 : 0.1)); ws.rotation.x = flat ? -0.06 : -0.32; body.add(ws);
-  const front = flat ? z1 + 0.02 : zH + 0.02; const gy = flat ? 1.45 : 1.62;
-  const grille = box(1.6, flat ? 0.6 : 1.0, 0.05, chrome); grille.position.set(0, gy, front); body.add(grille); for (let i = 0; i < 9; i++) { const b = box(0.04, flat ? 0.52 : 0.92, 0.06, black); b.position.set(-0.72 + i * 0.18, gy, front + 0.02); body.add(b); }
-  const bump = box(2.5, 0.42, 0.32, steel); bump.position.set(0, 0.95, front + 0.12); body.add(bump); deform.push(bump);
-  const head = LIGHT(); for (const s of [1, -1]) { const hl = box(0.36, 0.22, 0.06, head); hl.position.set(s * 0.98, flat ? 1.12 : 1.25, front + 0.06); body.add(hl); lampGroups.push({ g: hl, mats: [head], kind: 'head', c: V(s * 0.98, 1.25, front) }); }
+  const front = flat ? z1 + 0.02 : zH + 0.02; const gy = flat ? 1.5 : 1.62;
+  const head = LIGHT(); const { bump } = H.truckFront(body, { front, gy, gw: flat ? 1.5 : 1.6, gh: flat ? 0.62 : 1.0, hy: flat ? 1.12 : 1.25, hx: flat ? 0.88 : 0.98, by: 0.95, bw: 2.5, lampGroups, deform, head, steel });
+  // sun visor, air horns, roof marker lights are below; quarter steps with treads
+  const vis = box(hw * 1.9, 0.06, 0.32, paint); vis.position.set(0, top + 0.02, z1 + 0.06); vis.rotation.x = 0.18; body.add(vis);
+  for (const s of [1, -1]) { const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.55, 14, 1, true), chrome); horn.rotation.x = Math.PI / 2; horn.position.set(s * 0.35, top + 0.12, z1 - 0.6); body.add(horn); }
   const amber = emissive(0xffa020, 0.6); for (let i = -2; i <= 2; i++) { const m = box(0.12, 0.06, 0.08, amber); m.position.set(i * 0.3, top + 0.06, z1 - 0.15); body.add(m); }
   for (const s of [1, -1]) { body.add(rod(V(s * hw, top - 0.5, z1 - 0.2), V(s * (hw + 0.3), top - 0.4, z1 - 0.3), 0.02, black)); const mr = box(0.06, 0.55, 0.22, black); mr.position.set(s * (hw + 0.35), top - 0.55, z1 - 0.35); body.add(mr); const st = box(0.4, 0.04, 0.4, chrome); st.position.set(s * (hw - 0.15), 0.62, z0 + 0.5); body.add(st); }
   // interior
@@ -87,6 +100,7 @@ function truckCab(body, paint, o) {
   const cl = canvasScreen(512, 200); const clm = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.22), new THREE.MeshBasicMaterial({ map: cl.tex, toneMapped: false })); clm.position.set(0.55, top - 0.93, z1 - 0.6); clm.rotation.set(0.55, Math.PI, 0); body.add(clm);
   const swg = new THREE.Group(); swg.position.set(0.55, top - 0.9, z1 - 0.82); swg.rotation.x = -0.9; body.add(swg); const col = rod(V(0.55, top - 0.9, z1 - 0.82), V(0.55, top - 1.25, z1 - 0.5), 0.04, black); body.add(col); swg.add(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 10, 40), black)); for (const a of [0, 2.1, 4.2]) { const sp = box(0.03, 0.22, 0.02, black); sp.position.set(Math.sin(a) * 0.11, Math.cos(a) * 0.11, 0); sp.rotation.z = -a; swg.add(sp); }
   for (const s of [1, -1]) { const seat = box(0.55, 0.5, 0.5, std({ map: TEX.leather('#2b2b2d', '#555'), roughness: 0.7 })); seat.position.set(s * 0.55, top - 1.75, z1 - 1.25); body.add(seat); const bk = box(0.55, 0.75, 0.12, seat.material); bk.position.set(s * 0.55, top - 1.2, z1 - 1.48); body.add(bk); }
+  { const ig = { group: body }; const hipY = top - 1.42; const dv = HOOK.seat(ig, { hip: V(0.55, hipY, z1 - 1.3), head: V(0.55, top - 0.62, z1 - 1.2), sw0: swg, R: 0.235, hz: 0.02, suit: o.suit ?? 0x3d5a80, suit2: 0x23272e, feet: [V(0.67, Math.max(1.28, hipY - 0.76), z1 - 0.85), V(0.45, Math.max(1.28, hipY - 0.76), z1 - 0.83)] }, { id: 'truck' + top }); swg.userData.drv = dv; }
   return { head, cl, swg, eye: V(0.55, top - 0.5, z1 - 1.25), hood: hm, cab: cm, bump, chrome, black, steel, glass };
 }
 function rearLights(body, z, lampGroups, y = 1.05) { const tail = emissive(0xff1a1a, 0.3), rev = emissive(0xffffff, 0); for (const s of [1, -1]) { const t = box(0.3, 0.14, 0.05, tail); t.position.set(s * 1.0, y, z); body.add(t); lampGroups.push({ g: t, mats: [tail], kind: 'tail', c: V(s * 1.0, y, z) }); const r = box(0.12, 0.1, 0.05, rev); r.position.set(s * 0.7, y, z); body.add(r); } return { tail, rev }; }
@@ -371,4 +385,124 @@ function buildSub(spec, opt) {
     pilot.head.visible = pilot.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) pilot.parts[k].visible = !fp;
   } };
   return finish(spec, { root, body, paint, deform, lampGroups, lamps: { head: [head], tail: [strobe], rev: [] }, extra });
+}
+
+// ------------------------------------------------------------------ GARBAGE TRUCK
+function buildGarbage(spec, opt) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const paint = physPaint(spec, opt); const deform = [], lampGroups = [];
+  const c = truckCab(body, paint, { z0: 2.0, z1: 3.3, zH: 4.4, deform, lampGroups, frameL: 7.8, frameZ: -0.4, top: 3.45, flat: true });
+  const white = std({ color: 0xf2f2f2, roughness: 0.35, metalness: 0.1 }); const steel = c.steel; const dark = std({ color: 0x1c1d20, roughness: 0.6 });
+  // rounded body box with ribs and a stripe
+  const bodyL = loft([[-3.0, 1.18, 1.2, 3.35, 4], [-2.9, 1.22, 1.15, 3.45, 5], [1.5, 1.22, 1.15, 3.45, 5], [1.75, 1.18, 1.2, 3.35, 4]]); const bm = new THREE.Mesh(bodyL.patch(0, 1, 0, 1, 24, 40), paint); bm.castShadow = true; body.add(bm); deform.push(bm);
+  const stripeT = canvasTex(1024, 128, (x, w, h) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); x.fillStyle = '#1b5e20'; x.font = '900 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('깨끗한 우리 동네 ♻  CLEAN CITY', w / 2, h / 2 + 4); });
+  for (const s of [1, -1]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.5), std({ map: stripeT, roughness: 0.4 })); st.position.set(s * 1.235, 2.3, -0.65); st.rotation.y = s * Math.PI / 2; body.add(st); for (let i = 0; i < 6; i++) { const rb = box(0.04, 2.1, 0.08, steel); rb.position.set(s * 1.24, 2.3, -2.6 + i * 0.85); body.add(rb); } }
+  // rear hopper + tailgate (angled), loading lip, steps and grab bars
+  const hop = loft([[-4.05, 1.1, 0.75, 2.9, 3.5], [-3.8, 1.18, 0.7, 3.25, 4], [-3.05, 1.2, 0.8, 3.4, 4.5]]); const hm = new THREE.Mesh(hop.patch(0, 1, 0, 1, 12, 30), white); hm.castShadow = true; body.add(hm); deform.push(hm);
+  const lip = box(2.3, 0.12, 0.5, steel); lip.position.set(0, 0.95, -4.05); body.add(lip); const mouth = box(1.9, 0.55, 0.05, dark); mouth.position.set(0, 1.35, -4.12); mouth.rotation.x = -0.25; body.add(mouth);
+  for (const s of [1, -1]) { const stp = box(0.5, 0.04, 0.3, std({ color: 0x9a9da2, metalness: 0.9, roughness: 0.35, map: TEX.brushed() })); stp.position.set(s * 0.75, 0.62, -4.2); body.add(stp); body.add(rod(V(s * 1.05, 1.0, -4.15), V(s * 1.05, 2.4, -4.0), 0.025, c.chrome)); const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 12), steel); cyl.position.set(s * 1.2, 2.3, -3.5); cyl.rotation.x = 0.6; body.add(cyl); }
+  const amber = emissive(0xffa020, 0.6); const bc = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.16, 16), amber); bc.position.set(0, 3.55, -3.6); body.add(bc);
+  const { tail, rev } = rearLights(body, -4.15, lampGroups, 1.2);
+  const wheels = truckWheels(body, [[2.6, true], [-1.7, false], [-2.7, false]], 0.52);
+  flattenByMaterial(body, new Set([c.swg, c.cab, c.bump, ...wheels.map(w => w.piv)]), new Set([c.chrome, c.black, steel]));
+  const extra = { inter: interStub(c.eye, { steer: c.swg, cluster: c.cl }), animate(v, dt) { truckAnim(root, v); spinWheels(wheels, v); c.swg.rotation.z = (v.steer || 0) * 2.6; amber.emissiveIntensity = (performance.now() / 1000) % 0.8 < 0.4 ? 2.2 : 0.3; } };
+  return finish(spec, { root, body, paint, deform, glass: c.glass, lampGroups, lamps: { head: [c.head], tail: [tail], rev: [rev] }, extra });
+}
+// ------------------------------------------------------------------ TRACTOR
+function lugTire(R, w, n = 22) { // tractor tyre with chevron lugs
+  const t = tireGeo(R, w, 0.35, 40); const parts = [t.g]; for (let i = 0; i < n; i++) for (const side of [-1, 1]) { const b = new THREE.BoxGeometry(w * 0.48, 0.07, 0.11); b.rotateY(side * 0.45); b.translate(side * w * 0.22, R + 0.02, side * 0.04); b.rotateX((i + (side > 0 ? 0.5 : 0)) / n * Math.PI * 2); parts.push(b); }
+  return { g: H.merge(parts.map(g => g.index ? g.toNonIndexed() : g).map(g => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g; })), rimR: t.rimR };
+}
+function buildTractor(spec, opt) {
+  const M = shared(); const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const paint = physPaint(spec, opt, { clearcoat: 0.7, roughness: 0.3 }); const deform = [], lampGroups = [];
+  const dark = std({ color: 0x1b1c1f, roughness: 0.6, metalness: 0.3 }), steel = std({ color: 0x3a3d42, metalness: 0.6, roughness: 0.45 }), chrome = M.chrome, rimM = std({ color: 0xf2c200, metalness: 0.25, roughness: 0.35 }), glass = glassM();
+  const Rr = spec.shape.wr, Rf = 0.5, zr = spec.shape.zr, zf = spec.shape.zf;
+  const frame = box(0.66, 0.45, 2.7, dark); frame.position.set(0, 0.95, 0.75); body.add(frame);
+  const hood = loft([[-0.15, 0.42, 1.05, 1.78, 3.2], [0.3, 0.44, 1.0, 1.82, 3.2], [1.6, 0.42, 1.0, 1.75, 3.2], [2.05, 0.38, 1.02, 1.62, 3.0], [2.18, 0.34, 1.05, 1.5, 2.6]]); const hm = new THREE.Mesh(hood.patch(0, 1, 0, 1, 28, 36), paint); hm.castShadow = true; body.add(hm); deform.push(hm);
+  for (const s of [1, -1]) for (let i = 0; i < 7; i++) { const v = box(0.02, 0.32, 0.06, dark); v.position.set(s * 0.43, 1.38, 0.75 + i * 0.12); body.add(v); }
+  // grille with headlights
+  const gs = H.rrShape(0.6, 0.5, 0.06); const gf = new THREE.Mesh(new THREE.ExtrudeGeometry(gs, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 1 }), dark); gf.position.set(0, 1.3, 2.18); body.add(gf);
+  for (let i = 0; i < 6; i++) { const b = box(0.5, 0.025, 0.03, chrome); b.position.set(0, 1.12 + i * 0.07, 2.23); body.add(b); }
+  const head = LIGHT(0xfff4e0, 1.0); for (const s of [1, -1]) { const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 18), head); hl.rotation.x = Math.PI / 2; hl.position.set(s * 0.22, 1.58, 2.15); body.add(hl); lampGroups.push({ g: hl, mats: [head], kind: 'head', c: V(s * 0.22, 1.58, 2.15) }); }
+  // front weights, axle, exhaust, pre-cleaner
+  const wm = std({ color: 0x2a2c30, roughness: 0.5, metalness: 0.4 }); for (let i = 0; i < 6; i++) { const w = box(0.17, 0.34, 0.3, wm); w.position.set(-0.45 + i * 0.18, 0.72, 2.42); body.add(w); }
+  const axle = box(1.45, 0.16, 0.2, steel); axle.position.set(0, Rf, zf); body.add(axle);
+  const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.25, 14), std({ color: 0x222326, metalness: 0.7, roughness: 0.4 })); ex.position.set(0.26, 2.35, 1.5); body.add(ex); const exg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.5, 14, 1, true), chrome); exg.position.set(0.26, 2.2, 1.5); body.add(exg);
+  const pc = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.3, 14), dark); pc.position.set(-0.26, 1.95, 1.5); body.add(pc);
+  // platform, rear fenders (with tail lights), cab with posts, roof and glass
+  const deck = box(1.6, 0.1, 1.55, dark); deck.position.set(0, 1.27, -0.55); body.add(deck);
+  const fg = new THREE.CylinderGeometry(Rr + 0.12, Rr + 0.12, 0.64, 30, 1, true, 0.25, 2.6); fg.rotateZ(Math.PI / 2); const fMat = paint.clone(); fMat.side = THREE.DoubleSide;
+  const tail = emissive(0xff1a1a, 0.3), rev = emissive(0xffffff, 0);
+  for (const s of [1, -1]) { const f = new THREE.Mesh(fg, fMat); f.position.set(s * 0.97, Rr, zr); f.castShadow = true; body.add(f); deform.push(f); const t = box(0.12, 0.1, 0.05, tail); t.position.set(s * 0.97, Rr + 0.55, zr - 0.7); body.add(t); lampGroups.push({ g: t, mats: [tail], kind: 'tail', c: V(s * 0.97, Rr + 0.55, zr - 0.7) }); }
+  const posts = [[0.68, 0.2], [-0.68, 0.2], [0.68, -1.3], [-0.68, -1.3]]; for (const [x, z] of posts) body.add(rod(V(x, 1.3, z), V(x * 0.97, 2.9, z), 0.04, dark));
+  const roof = rbox(1.6, 0.12, 1.8, 0.05, paint); roof.position.set(0, 2.96, -0.55); roof.castShadow = true; body.add(roof);
+  for (const [w, h, x, y, z, ry] of [[1.3, 1.45, 0, 2.15, 0.2, 0], [1.3, 1.45, 0, 2.15, -1.3, 0], [1.45, 1.45, 0.68, 2.15, -0.55, Math.PI / 2], [1.45, 1.45, -0.68, 2.15, -0.55, Math.PI / 2]]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glass); p.position.set(x, y, z); p.rotation.y = ry; body.add(p); }
+  const work = LIGHT(0xfff8e8, 0.6); for (const s of [1, -1]) { const wl = box(0.16, 0.1, 0.06, work); wl.position.set(s * 0.55, 2.86, 0.32); body.add(wl); }
+  const amber = emissive(0xffa020, 0.6); const bc = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.14, 16), amber); bc.position.set(0.55, 3.08, -1.2); body.add(bc);
+  // seat, steering wheel, dash, driver
+  const seatM = std({ color: 0x1a1a1b, roughness: 0.7 }); const seat = rbox(0.5, 0.12, 0.48, 0.04, seatM); seat.position.set(0, 1.62, -0.82); body.add(seat); const sb = rbox(0.5, 0.55, 0.1, 0.04, seatM); sb.position.set(0, 1.92, -1.08); sb.rotation.x = -0.15; body.add(sb);
+  const dash = box(0.7, 0.4, 0.25, dark); dash.position.set(0, 1.55, 0.05); body.add(dash);
+  const swg = new THREE.Group(); swg.position.set(0, 2.02, -0.2); swg.rotation.x = -0.95; body.add(swg); swg.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.02, 8, 30), dark)); body.add(rod(V(0, 1.7, 0.05), V(0, 2.0, -0.18), 0.03, dark));
+  const cl = canvasScreen(512, 200);
+  const driver = buildRider({ suit: 0x3a5f8a, suit2: 0x2b2b2d, helmet: 0xf2c200, kind: 'cyclist' }); body.add(driver.group);
+  driver.pose({ hip: V(0, 1.75, -0.8), neck: V(0, 2.3, -0.76), hands: [V(0.16, 2.0, -0.24), V(-0.16, 2.0, -0.24)], feet: [V(0.18, 1.36, -0.05), V(-0.18, 1.36, -0.05)], kneeOut: 0.15 });
+  // three-point hitch
+  for (const s of [1, -1]) body.add(rod(V(s * 0.3, 0.78, -1.2), V(s * 0.36, 0.58, -1.8), 0.035, steel)); body.add(rod(V(0, 1.25, -1.2), V(0, 1.05, -1.8), 0.035, steel)); const bar = box(0.9, 0.06, 0.06, steel); bar.position.set(0, 0.58, -1.82); body.add(bar);
+  for (const s of [1, -1]) { body.add(rod(V(s * 0.68, 2.6, 0.2), V(s * 0.98, 2.65, 0.3), 0.015, dark)); const mr = box(0.04, 0.26, 0.16, dark); mr.position.set(s * 1.0, 2.62, 0.3); body.add(mr); }
+  // wheels: big lugged rears, small ribbed fronts
+  const wheels = [];
+  for (const [R, w, z, front, x] of [[Rr, 0.52, zr, false, 0.97], [Rf, 0.28, zf, true, 0.82]]) for (const s of [1, -1]) {
+    const piv = new THREE.Group(); piv.position.set(s * x, R, z); body.add(piv); const spin = new THREE.Group(); piv.add(spin);
+    const tg = front ? tireGeo(R, w, 0.5, 36) : lugTire(R, w); const t = new THREE.Mesh(tg.g, M.tire); t.castShadow = true; spin.add(t);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(tg.rimR * 0.98, tg.rimR * 0.98, w * 0.7, 24), rimM); disc.rotation.z = Math.PI / 2; spin.add(disc);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.18, R * 0.22, w * 0.8, 16), steel); hub.rotation.z = Math.PI / 2; hub.position.x = s * 0.05; spin.add(hub);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; const n = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 6), chrome); n.rotation.z = Math.PI / 2; n.position.set(s * w * 0.42, Math.cos(a) * R * 0.3, Math.sin(a) * R * 0.3); spin.add(n); }
+    wheels.push({ piv, spin, front, R });
+  }
+  flattenByMaterial(body, new Set([swg, driver.group, hm, ...wheels.map(w => w.piv)]), new Set([chrome, dark, steel]));
+  const extra = { inter: interStub(V(0, 2.45, -0.62), { steer: swg, cluster: cl, hideInFP: [driver.head, driver.parts.torso] }), animate(v, dt, fp) {
+    truckAnim(root, v); const pr = v.wheels[2] || { rot: 0, susp: 0 }, pf = v.wheels[0] || { rot: 0, susp: 0 };
+    for (const w of wheels) { const pw = w.front ? pf : pr; w.piv.position.y = w.R - clamp(pw.susp || 0, -0.08, 0.15); w.piv.rotation.y = w.front ? v.steerAngle : 0; w.spin.rotation.x = (pr.rot || 0) * (w.front ? Rr / Rf : 1); }
+    swg.rotation.z = (v.steer || 0) * 2.6; amber.emissiveIntensity = (performance.now() / 1000) % 0.9 < 0.3 ? 2.2 : 0.3;
+    driver.head.visible = driver.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) driver.parts[k].visible = !fp;
+  } };
+  return finish(spec, { root, body, paint, deform, glass, lampGroups, lamps: { head: [head], tail: [tail], rev: [rev] }, extra });
+}
+// ------------------------------------------------------------------ ATV (quad bike)
+function buildATV(spec, opt) {
+  const M = shared(); const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const paint = physPaint(spec, opt, { clearcoat: 0.8, roughness: 0.3 }); const deform = [], lampGroups = [];
+  const black = std({ color: 0x141516, roughness: 0.55 }), steel = std({ color: 0x2a2c30, metalness: 0.6, roughness: 0.4 }), chrome = M.chrome;
+  const R = spec.shape.wr, zf = spec.shape.zf, zr = spec.shape.zr, tw = spec.shape.track / 2;
+  // frame tubes
+  for (const s of [1, -1]) { body.add(rod(V(s * 0.18, 0.32, -0.75), V(s * 0.18, 0.32, 0.8), 0.025, steel)); body.add(rod(V(s * 0.18, 0.32, 0.8), V(s * 0.16, 0.72, 0.62), 0.022, steel)); }
+  // plastics: front and rear fenders/body, tank, seat
+  const fr = loft([[0.05, 0.32, 0.5, 0.76, 2.4], [0.25, 0.58, 0.5, 0.8, 3], [0.7, 0.6, 0.48, 0.74, 3], [0.98, 0.42, 0.45, 0.66, 2.6], [1.06, 0.3, 0.48, 0.6, 2.2]]); const fm = new THREE.Mesh(fr.patch(0, 1, 0, 1, 20, 28), paint); fm.castShadow = true; body.add(fm); deform.push(fm);
+  const rr = loft([[-1.02, 0.36, 0.5, 0.7, 2.2], [-0.95, 0.58, 0.48, 0.78, 3], [-0.45, 0.6, 0.5, 0.8, 3], [-0.15, 0.34, 0.52, 0.76, 2.4]]); const rm = new THREE.Mesh(rr.patch(0, 1, 0, 1, 18, 28), paint); rm.castShadow = true; body.add(rm); deform.push(rm);
+  const tank = rbox(0.4, 0.22, 0.42, 0.08, paint); tank.position.set(0, 0.86, 0.22); body.add(tank);
+  const seat = rbox(0.34, 0.14, 0.78, 0.06, std({ color: 0x1a1a1b, roughness: 0.65 })); seat.position.set(0, 0.88, -0.36); body.add(seat);
+  // racks
+  for (const [z0, z1, y] of [[0.42, 0.92, 0.84], [-0.95, -0.5, 0.86]]) { for (const s of [1, -1]) body.add(rod(V(s * 0.42, y, z0), V(s * 0.42, y, z1), 0.016, black)); for (let i = 0; i < 4; i++) { const z = z0 + (z1 - z0) * i / 3; body.add(rod(V(-0.42, y, z), V(0.42, y, z), 0.014, black)); } }
+  // headlights, handlebar, exhaust
+  const head = LIGHT(0xffffff, 0.9); for (const s of [1, -1]) { const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), head); hl.rotation.x = Math.PI / 2 - 0.15; hl.position.set(s * 0.2, 0.68, 1.05); body.add(hl); lampGroups.push({ g: hl, mats: [head], kind: 'head', c: V(s * 0.2, 0.68, 1.05) }); }
+  const steerG = new THREE.Group(); steerG.position.set(0, 1.0, 0.42); body.add(steerG); steerG.add(rod(V(-0.4, 0.02, 0), V(0.4, 0.02, 0), 0.016, chrome)); const pod = rbox(0.16, 0.08, 0.1, 0.02, black); pod.position.set(0, 0.04, 0.02); steerG.add(pod);
+  const grips = []; for (const s of [1, -1]) { const g = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10), black); g.rotation.z = Math.PI / 2; g.position.set(s * 0.4, 0.02, 0); steerG.add(g); const mk = new THREE.Object3D(); mk.position.set(s * 0.38, 0.02, 0); steerG.add(mk); grips.push(mk); }
+  body.add(rod(V(0, 0.72, 0.55), V(0, 1.0, 0.42), 0.022, steel));
+  const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.38, 14), chrome); ex.rotation.x = Math.PI / 2; ex.position.set(-0.26, 0.62, -0.95); body.add(ex);
+  const tail = emissive(0xff1a1a, 0.3); const tl = box(0.14, 0.05, 0.03, tail); tl.position.set(0, 0.66, -1.02); body.add(tl);
+  // knobby tyres
+  const wheels = []; const rimM = std({ color: 0x2a2c30, metalness: 0.7, roughness: 0.35 });
+  for (const [z, front] of [[zf, true], [zr, false]]) for (const s of [1, -1]) {
+    const piv = new THREE.Group(); piv.position.set(s * tw, R, z); body.add(piv); const spin = new THREE.Group(); piv.add(spin);
+    const tg = lugTire(R, 0.24, 16); const t = new THREE.Mesh(tg.g, M.tire); t.castShadow = true; spin.add(t);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(tg.rimR, tg.rimR, 0.17, 20), rimM); rim.rotation.z = Math.PI / 2; spin.add(rim); const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 10), chrome); hub.rotation.z = Math.PI / 2; spin.add(hub);
+    wheels.push({ piv, spin, front, R });
+  }
+  const rider = buildRider({ suit: 0x22262b, suit2: new THREE.Color(opt.paint || spec.paints[0]).getHex(), helmet: opt.paint || spec.paints[0], kind: 'moto' }); body.add(rider.group);
+  const cl = canvasScreen(512, 200);
+  const extra = { inter: interStub(V(0, 1.62, -0.25), { steer: steerG, cluster: cl, hideInFP: [rider.head, rider.parts.torso] }), rider, animate(v, dt, fp) {
+    truckAnim(root, v); spinWheels(wheels, v); steerG.rotation.y = (v.steerAngle || 0) * 0.9;
+    root.updateMatrixWorld(true); const hands = grips.map(g => body.worldToLocal(g.getWorldPosition(V(0, 0, 0))));
+    rider.pose({ hip: V(0, 1.02, -0.36), neck: V(0, 1.55, -0.12), hands, feet: [V(0.3, 0.42, -0.1), V(-0.3, 0.42, -0.1)], kneeOut: 0.55, headPitch: 0.05 });
+    rider.head.visible = rider.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) rider.parts[k].visible = !fp;
+  } };
+  return finish(spec, { root, body, paint, deform, lampGroups, lamps: { head: [head], tail: [tail], rev: [] }, extra });
 }

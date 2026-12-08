@@ -75,8 +75,9 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .bar-row span{height:6px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}
 .bar-row span i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .4s}
 .swatches{position:absolute;right:calc(12px + var(--safeR));top:calc(62px + var(--safeT));display:flex;flex-direction:column;gap:8px;padding:8px}
-.swatches button{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.25);box-shadow:inset 0 -6px 10px rgba(0,0,0,.35),inset 0 4px 6px rgba(255,255,255,.25)}
+.swatches button{position:relative;width:32px;height:32px;border-radius:50%;border:2px solid rgba(255,255,255,.25);box-shadow:inset 0 -6px 10px rgba(0,0,0,.35),inset 0 4px 6px rgba(255,255,255,.25)}
 .swatches button[aria-pressed=true]{border-color:#fff;transform:scale(1.15)}
+.swatches button::after{content:'';position:absolute;inset:-6px;border-radius:50%}
 #stage{position:absolute;left:calc(min(290px,33vw) + 26px + var(--safeL));right:calc(64px + var(--safeR));top:calc(58px + var(--safeT));bottom:calc(76px + var(--safeB));pointer-events:none}
 #garage.min #stage{left:calc(12px + var(--safeL))}
 .gbottom{position:absolute;left:calc(12px + var(--safeL));right:calc(12px + var(--safeR));bottom:calc(10px + var(--safeB));display:flex;align-items:center;gap:10px;pointer-events:none}
@@ -156,7 +157,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .mapsm button svg{width:100%;height:62px;display:block}
 .mapsm button span{display:block;padding:4px 8px 6px;font-size:12px;font-weight:700}
 .mapsm button[aria-pressed=true]{border-color:var(--acc)}
-.back{display:inline-flex;align-items:center;gap:4px;color:var(--mute);font-weight:700;font-size:14px;margin-bottom:6px}
+.back{display:inline-flex;align-items:center;gap:4px;color:var(--mute);font-weight:700;font-size:14px;margin-bottom:2px;min-height:40px;padding:0 12px 0 0}
 .back svg{width:18px;height:18px}
 /* buy confirm + results */
 .buyart{display:flex;align-items:center;gap:12px;margin:4px 0 12px;padding:12px;border-radius:14px;background:rgba(255,255,255,.05)}
@@ -299,6 +300,8 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #cdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 #cdown b{font-family:'Black Han Sans';font-weight:400;font-size:clamp(90px,22vw,200px);color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 30px rgba(255,90,60,.6);animation:cd .9s ease-out both}
 #cdown b.go{color:#3ddc84;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 40px rgba(61,220,132,.7)}
+#cdown b.caught{color:#ff5a4a;font-size:clamp(70px,17vw,170px);text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 40px rgba(255,60,40,.7)}
+#rList li.it::after{content:'🚓';margin-left:2px}
 @keyframes cd{0%{transform:scale(1.8);opacity:0}25%{transform:scale(1);opacity:1}80%{opacity:1}100%{opacity:0;transform:scale(.9)}}
 #hCoin{height:28px;font-size:15px;padding:0 9px 0 6px;margin-top:4px;pointer-events:none;border-radius:9px}#hCoin .ci{width:16px;height:16px}
 #rWait{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:8px 16px;border-radius:12px;font-weight:700;pointer-events:none}
@@ -357,6 +360,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #btnSteer button svg{width:44%;height:44%}
 #btnSteer button.on{background:rgba(255,255,255,.22)}
 #pedals{position:absolute;right:calc(16px + var(--safeR));bottom:calc(14px + var(--safeB));display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:10px;align-items:end;pointer-events:auto}
+#hud,#minis button,#btnSteer button,#hud .tl button,#hud .tr button{touch-action:none}
 .pedal{touch-action:none;position:relative;display:grid;place-items:center;border-radius:16px;transition:transform .06s}
 .pedal svg{width:100%;height:100%;display:block;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
 .pedal span{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-weight:900;font-size:12px;letter-spacing:.06em;color:#fff;text-shadow:0 1px 3px #000}
@@ -419,7 +423,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .row small{display:block;color:var(--mute);font-weight:400;font-size:12px}
 .row .seg{background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .row .seg button{min-height:36px;padding:0 12px;font-size:13px}
-input[type=range]{width:180px;accent-color:var(--acc);height:28px}
+input[type=range]{width:180px;accent-color:var(--acc);height:38px}
 .menu-list{display:grid;gap:10px;margin-top:6px}
 .menu-list button{min-height:52px;border-radius:14px;font-weight:700;font-size:16px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .menu-list .primary{background:linear-gradient(180deg,#ff5a3c,#e0261b);border:0}
@@ -437,7 +441,7 @@ button{min-width:0}
 @media (max-width:620px) and (orientation:landscape){.hcar{display:none}}
 .playbtn span,.hbtn span{line-height:1}
 #netChip{white-space:nowrap;font-size:12px}
-@media (max-height:460px){.swatches{gap:6px;padding:6px;max-height:calc(100vh - 140px - var(--safeT) - var(--safeB));overflow-y:auto;scrollbar-width:none}.swatches::-webkit-scrollbar{display:none}.swatches button{width:24px;height:24px;flex:none}}
+@media (max-height:460px){.swatches{gap:6px;padding:6px;max-height:calc(100vh - 140px - var(--safeT) - var(--safeB));overflow-y:auto;scrollbar-width:none}.swatches::-webkit-scrollbar{display:none}.swatches button{width:30px;height:30px;flex:none}.swatches button::after{inset:-4px}}
 
 #netChip{position:absolute;left:calc(14px + var(--safeL));top:calc(58px + var(--safeT));padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;pointer-events:none}
 @media (orientation:portrait){
@@ -474,9 +478,9 @@ button{min-width:0}
   <div id="mpNew" class="hidden">
     <button class="back" data-mpback><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg> 뒤로</button>
     <h3>방 만들기 <button class="icon" data-close aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
-    <div class="row" style="border-top:0"><label>방식</label><div class="seg" id="nmMode"><button data-v="race">대결</button><button data-v="free">같이 달리기</button></div></div>
+    <div class="row" style="border-top:0"><label>방식</label><div class="seg" id="nmMode"><button data-v="free">자유</button><button data-v="race">대결</button><button data-v="tag">술래잡기</button></div></div>
     <div class="row"><label>인원<small id="nmSizeHint">모두 들어오고 준비하면 출발해요</small></label><div class="seg" id="nmSize"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button><button data-v="6">6명</button></div></div>
-    <div class="row" id="nmLapsRow"><label>바퀴 수</label><div class="seg" id="nmLaps"><button data-v="1">1바퀴</button><button data-v="2">2바퀴</button><button data-v="3">3바퀴</button></div></div>
+    <div class="row" id="nmTimeRow"><label>제한 시간</label><div class="seg" id="nmTime"><button data-v="120">2분</button><button data-v="180">3분</button><button data-v="300">5분</button></div></div>
     <div class="row"><label>시간대</label><div class="seg" id="nmTod"><button data-v="day">낮</button><button data-v="sunset">노을</button><button data-v="night">밤</button></div></div>
     <div class="row"><label>맵</label><div class="mapsm" id="nmMaps"></div></div>
     <div class="menu-list"><button class="primary" id="nmGo">방 만들기</button></div>
@@ -537,7 +541,7 @@ button{min-width:0}
   const booted = () => { const b = document.getElementById('boot'); return !b || b.style.opacity === '0'; };
   const fix = async () => {
     const ms = document.querySelector('script[type=module]'); const base = new URL('.', ms.src);
-    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'net.js'];
+    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'net.js', 'engine-worklet.js'];
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { }
     try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { }
     await Promise.all([location.href, ...files.map(f => new URL(f, base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));

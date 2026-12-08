@@ -36,44 +36,41 @@ export class AudioFX {
     this.engBus = c.createGain(); this.engBus.connect(this.cabin);
     this.fx = c.createGain(); this.fx.connect(this.master);
     const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noiseBuf = nb;
-    // continuous layers: tires, road, wind, gravel, scrape
-    const noise = () => { const s = c.createBufferSource(); s.buffer = nb; s.loop = true; s.start(0, Math.random() * 1.5); return s; };
-    const chain = (src, nodes, out) => { let n = src; for (const x of nodes) { n.connect(x); n = x; } n.connect(out); return n; };
-    const bp = (f, q) => { const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; return b; };
     const lp = (f, q = 0.7) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = q; return b; };
     const g0 = () => { const g = c.createGain(); g.gain.value = 0; return g; };
-    this.sqGain = g0(); const sq1 = bp(1150, 9), sq2 = bp(2300, 7); const sqn = noise(); sqn.connect(sq1); sqn.connect(sq2); const sqm = c.createGain(); sq1.connect(sqm); sq2.connect(sqm); sqm.connect(this.sqGain).connect(this.fx);
-    const lfo = c.createOscillator(); lfo.frequency.value = 11; const lfoG = c.createGain(); lfoG.gain.value = 140; lfo.connect(lfoG); lfoG.connect(sq1.frequency); lfoG.connect(sq2.frequency); lfo.start(); this.sq1 = sq1;
-    this.roadGain = g0(); chain(noise(), [lp(380, 0.9)], this.roadGain); this.roadGain.connect(this.cabin);
-    this.windGain = g0(); chain(noise(), [bp(700, 0.6)], this.windGain); this.windGain.connect(this.fx);
-    this.gravGain = g0(); const gb = bp(2600, 1.2); chain(noise(), [gb], this.gravGain); this.gravGain.connect(this.fx);
-    const gl = c.createOscillator(); gl.type = 'square'; gl.frequency.value = 23; const glg = c.createGain(); glg.gain.value = 0.5; gl.connect(glg).connect(this.gravGain.gain); gl.start();
-    this.scrGain = g0(); chain(noise(), [bp(3200, 2.5)], this.scrGain); this.scrGain.connect(this.fx);
-    this.waterGain = g0(); chain(noise(), [lp(900, 1.5)], this.waterGain); this.waterGain.connect(this.fx);
+    // friends' engines (3D: louder when close, quieter far away)
+    this.remBus = c.createGain(); this.remBus.gain.value = 1; this.remBus.connect(this.cabin);
     // horn
     this.hornGain = g0(); const hl = lp(2400); hl.connect(this.hornGain).connect(this.fx);
     for (const f of [415, 520]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; const g = c.createGain(); g.gain.value = 0.5; o.connect(g).connect(hl); o.start(); }
     this.lastThr = 0; this.popT = 0;
+    // realistic engine: AudioWorklet (falls back to the periodic-wave engine if it cannot load)
+    this.wk = false;
+    try {
+      if (c.audioWorklet) c.audioWorklet.addModule(new URL('./engine-worklet.js', import.meta.url).href).then(() => {
+        this.wk = true; const e = this.eng; if (e && e.osc && this.spec) this.setCar(this.spec, true);
+      }).catch(() => { this.wk = false; });
+    } catch (_) { this.wk = false; }
   }
   setVolume(v) { this.vol = v; if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : v, this.ctx.currentTime, 0.05); }
   setMuted(m) { this.muted = m; this.setVolume(this.vol); }
-  setCar(spec) {
+  setCar(spec, quiet) {
     if (!this.ctx) return; const c = this.ctx; this.stopEngine(); const cfg = spec.sound; this.cfg = cfg; this.spec = spec;
     const out = c.createGain(); out.gain.value = 0; out.connect(this.engBus); const e = { out, nodes: [] }; this.eng = e;
     const keep = (n) => { e.nodes.push(n); return n; };
     if (cfg.type === 'bicycle') {
       e.bike = true; const pw = (() => { const re = new Float32Array(64), im = new Float32Array(64); for (let i = 1; i < 64; i++) re[i] = 1; return c.createPeriodicWave(re, im); })();
-      e.tick = keep(c.createOscillator()); e.tick.setPeriodicWave(pw); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500; e.tickG = c.createGain(); e.tickG.gain.value = 0; e.tick.connect(hp).connect(e.tickG).connect(out);
-      const ns = keep(c.createBufferSource()); ns.buffer = this.noiseBuf; ns.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 1.5; e.whir = c.createGain(); e.whir.gain.value = 0; ns.connect(bp).connect(e.whir).connect(out);
+      e.tick = keep(c.createOscillator()); e.tick.setPeriodicWave(pw); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500; e.tickG = c.createGain(); e.tickG.gain.value = 0; e.tick.connect(hp).connect(e.tickG).connect(out); // freewheel ticks only (no chain hiss)
+      const ns = keep(c.createBufferSource()); ns.buffer = this.noiseBuf; ns.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 1.5; e.whir = c.createGain(); e.whir.gain.value = 0; ns.connect(bp).connect(e.whir);
       for (const n of [e.tick, ns]) n.start(); out.gain.setTargetAtTime(0.9, c.currentTime, 0.2); return;
     }
     if (cfg.type === 'heli') {
       e.heli = true; const pulse = (() => { const re = new Float32Array(40), im = new Float32Array(40); for (let i = 1; i < 40; i++) re[i] = Math.exp(-i * 0.12); return c.createPeriodicWave(re, im); })();
       const ns = keep(c.createBufferSource()); ns.buffer = this.noiseBuf; ns.loop = true; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 0.8; e.thump = c.createGain(); e.thump.gain.value = 0;
-      e.am = keep(c.createOscillator()); e.am.setPeriodicWave(pulse); const amg = c.createGain(); amg.gain.value = 0.9; e.am.connect(amg).connect(e.thump.gain); ns.connect(lp).connect(e.thump).connect(out);
+      e.am = keep(c.createOscillator()); e.am.setPeriodicWave(pulse); const amg = c.createGain(); amg.gain.value = 0.9; e.am.connect(amg).connect(e.thump.gain); ns.connect(lp).connect(e.thump); // rotor noise not used; the tonal blade pulse below carries the sound
       e.sub = keep(c.createOscillator()); e.sub.setPeriodicWave(pulse); const sl = c.createBiquadFilter(); sl.type = 'lowpass'; sl.frequency.value = 140; e.subG = c.createGain(); e.subG.gain.value = 0; e.sub.connect(sl).connect(e.subG).connect(out);
       e.tur = keep(c.createOscillator()); e.tur.type = 'sine'; e.turG = c.createGain(); e.turG.gain.value = 0; e.tur.connect(e.turG).connect(out);
-      const n2 = keep(c.createBufferSource()); n2.buffer = this.noiseBuf; n2.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.8; e.hiss = c.createGain(); e.hiss.gain.value = 0; n2.connect(bp).connect(e.hiss).connect(out);
+      const n2 = keep(c.createBufferSource()); n2.buffer = this.noiseBuf; n2.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.8; e.hiss = c.createGain(); e.hiss.gain.value = 0; n2.connect(bp).connect(e.hiss);
       e.tail = keep(c.createOscillator()); e.tail.type = 'sawtooth'; const tl = c.createBiquadFilter(); tl.type = 'lowpass'; tl.frequency.value = 600; e.tailG = c.createGain(); e.tailG.gain.value = 0; e.tail.connect(tl).connect(e.tailG).connect(out);
       for (const n of [ns, e.am, e.sub, e.tur, n2, e.tail]) n.start(0); out.gain.setTargetAtTime(0.95, c.currentTime, 0.3); return;
     }
@@ -86,6 +83,26 @@ export class AudioFX {
       for (const o of [e.o1, e.o2, e.o3, hum]) o.start();
       out.gain.setTargetAtTime(0.9, c.currentTime, 0.3);
       return;
+    }
+    if (this.wk) {
+      let node = null;
+      try { node = new AudioWorkletNode(c, 'alldrive-engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1], processorOptions: { ...cfg, redline: spec.redline, idle: spec.idle } }); } catch (_) { node = null; }
+      if (node) {
+        e.wk = node; e.rpmP = node.parameters.get('rpm'); e.loadP = node.parameters.get('load'); e.rpmP.value = spec.idle || 800;
+        const f = cfg.formant || 1;
+        e.lp = c.createBiquadFilter(); e.lp.type = 'lowpass'; e.lp.Q.value = 0.6; e.lp.frequency.value = 1500;
+        const lo = c.createBiquadFilter(); lo.type = 'lowshelf'; lo.frequency.value = 160 * f; lo.gain.value = cfg.type === 'diesel' ? 3 : 5;
+        const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 650 * f; pk.Q.value = 1.2; pk.gain.value = 3;
+        const pk3 = c.createBiquadFilter(); pk3.type = 'peaking'; pk3.frequency.value = 2000 * f; pk3.Q.value = 1.8; pk3.gain.value = cfg.type === 'v12' ? 6 : 2;
+        e.main = c.createGain(); e.main.gain.value = 2.3;
+        node.connect(e.lp, 0); e.lp.connect(lo).connect(pk).connect(pk3).connect(e.main).connect(out);
+        e.inG = c.createGain(); e.inG.gain.value = 0;
+        e.tw = keep(c.createOscillator()); e.tw.type = 'sine'; e.twG = c.createGain(); e.twG.gain.value = 0; e.tw.connect(e.twG).connect(out);
+        e.sc = keep(c.createOscillator()); e.sc.type = 'sawtooth'; const scb = c.createBiquadFilter(); scb.type = 'bandpass'; scb.Q.value = 3; e.scb = scb; e.scG = c.createGain(); e.scG.gain.value = 0; e.sc.connect(scb).connect(e.scG).connect(out);
+        for (const n of [e.tw, e.sc]) n.start();
+        if (quiet) out.gain.setTargetAtTime(0.85, c.currentTime, 0.05); else { out.gain.setTargetAtTime(0.85, c.currentTime + 0.35, 0.1); this.starter(spec); }
+        return;
+      }
     }
     const wave = engineWave(c, cfg);
     e.osc = keep(c.createOscillator()); e.osc.setPeriodicWave(wave);
@@ -101,7 +118,7 @@ export class AudioFX {
     // chuff noise, amplitude-modulated by the firing wave
     const ns = keep(c.createBufferSource()); ns.buffer = this.noiseBuf; ns.loop = true; e.nbp = c.createBiquadFilter(); e.nbp.type = 'bandpass'; e.nbp.Q.value = 0.8;
     e.ng = c.createGain(); e.ng.gain.value = 0; e.am = keep(c.createOscillator()); e.am.setPeriodicWave(wave); const amg = c.createGain(); amg.gain.value = 0.6; e.am.connect(amg).connect(e.ng.gain);
-    e.ngOut = c.createGain(); e.ngOut.gain.value = 0.0; ns.connect(e.nbp).connect(e.ng).connect(e.ngOut).connect(out);
+    e.ngOut = c.createGain(); e.ngOut.gain.value = 0.0; ns.connect(e.nbp).connect(e.ng).connect(e.ngOut); // chuff noise not connected
     // sub
     e.sub = keep(c.createOscillator()); e.sub.type = 'sine'; e.subG = c.createGain(); e.subG.gain.value = 0; e.sub.connect(e.subG).connect(out);
     // turbo / supercharger whine
@@ -109,9 +126,9 @@ export class AudioFX {
     e.sc = keep(c.createOscillator()); e.sc.type = 'sawtooth'; const scb = c.createBiquadFilter(); scb.type = 'bandpass'; scb.Q.value = 3; e.scb = scb; e.scG = c.createGain(); e.scG.gain.value = 0; e.sc.connect(scb).connect(e.scG).connect(out);
     for (const n of [e.osc, ns, e.am, e.sub, e.tw, e.sc]) n.start();
     out.gain.setTargetAtTime(0.85, c.currentTime + 0.35, 0.1);
-    this.starter(spec);
+    if (!quiet) this.starter(spec);
   }
-  stopEngine() { if (!this.eng) return; const e = this.eng; const t = this.ctx.currentTime; e.out.gain.setTargetAtTime(0, t, 0.05); setTimeout(() => { for (const n of e.nodes) try { n.stop(); } catch (_) { } e.out.disconnect(); }, 400); this.eng = null; }
+  stopEngine() { if (!this.eng) return; const e = this.eng; const t = this.ctx.currentTime; e.out.gain.setTargetAtTime(0, t, 0.05); setTimeout(() => { for (const n of e.nodes) try { n.stop(); } catch (_) { } if (e.wk) { try { e.wk.port.postMessage({ stop: true }); e.wk.disconnect(); } catch (_) { } } e.out.disconnect(); }, 400); this.eng = null; }
   starter() {
     const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(14, t); o.frequency.linearRampToValueAtTime(19, t + 0.45);
     const am = c.createOscillator(); am.frequency.value = 9; const amg = c.createGain(); amg.gain.value = 0.5; const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25, t + 0.05); g.gain.setValueAtTime(0.25, t + 0.38); g.gain.linearRampToValueAtTime(0, t + 0.5);
@@ -125,12 +142,22 @@ export class AudioFX {
       const ws = sp / (2 * Math.PI * 0.34); const coast = s.thr < 0.05 && sp > 0.8; e.tick.frequency.setTargetAtTime(Math.max(1, ws * 24), t, 0.05); e.tickG.gain.setTargetAtTime(coast ? 0.05 : 0, t, 0.05); e.whir.gain.setTargetAtTime(s.thr > 0.05 ? clamp(s.rpm / 120, 0, 1) * 0.05 : 0, t, 0.08);
     } else if (e && e.heli) {
       const r = clamp(s.rpm / 100, 0, 1); const bpf = 4 * 6.6 * r; e.am.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05); e.sub.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05);
-      e.thump.gain.setTargetAtTime(r * (0.25 + s.thr * 0.6), t, 0.08); e.subG.gain.setTargetAtTime(r * (0.3 + s.thr * 0.5), t, 0.08); e.tur.frequency.setTargetAtTime(800 + r * 4600, t, 0.2); e.turG.gain.setTargetAtTime(r * 0.03, t, 0.2); e.hiss.gain.setTargetAtTime(r * 0.07, t, 0.1); e.tail.frequency.setTargetAtTime(30 + r * 85, t, 0.1); e.tailG.gain.setTargetAtTime(r * 0.03, t, 0.1);
+      e.thump.gain.setTargetAtTime(r * (0.25 + s.thr * 0.6), t, 0.08); e.subG.gain.setTargetAtTime(r * (0.55 + s.thr * 0.6), t, 0.08); e.tur.frequency.setTargetAtTime(800 + r * 4600, t, 0.2); e.turG.gain.setTargetAtTime(r * 0.03, t, 0.2); e.hiss.gain.setTargetAtTime(r * 0.07, t, 0.1); e.tail.frequency.setTargetAtTime(30 + r * 85, t, 0.1); e.tailG.gain.setTargetAtTime(r * 0.03, t, 0.1);
     } else if (e && e.ev) {
       const m = s.rpm / 60; const load = clamp(Math.abs(s.thr) + 0.15, 0, 1);
       e.o1.frequency.setTargetAtTime(Math.max(30, m * 4), t, k); e.o2.frequency.setTargetAtTime(Math.max(60, m * 8.5), t, k); e.o3.frequency.setTargetAtTime(6000 + m * 2, t, k);
       e.g1.gain.setTargetAtTime(0.16 * load * clamp(sp / 5, 0.1, 1), t, k); e.g2.gain.setTargetAtTime(0.05 * load * clamp(sp / 8, 0, 1), t, k); e.g3.gain.setTargetAtTime(0.012 * load * clamp(sp / 10, 0, 1), t, k);
       e.hum.gain.setTargetAtTime(sp < 8 ? 0.05 : 0.015, t, 0.2);
+    } else if (e && e.wk) {
+      const cfg = this.cfg; const rl = this.spec.redline; let rpm = s.rpm; if (this.flare > 0) { this.flare -= dt; rpm = Math.max(rpm, (this.spec.idle || 800) * (1 + Math.sin((0.6 - this.flare) / 0.6 * Math.PI) * 1.6)); }
+      const thr = s.thr, load = clamp(s.load ?? thr, 0, 1); const r = clamp(rpm / rl, 0, 1.05); const f = cfg.formant || 1;
+      e.rpmP.setTargetAtTime(Math.max(0, rpm), t, 0.01); e.loadP.setTargetAtTime(load, t, 0.02);
+      e.lp.frequency.setTargetAtTime((800 + r * 2400 + load * 1600) * Math.sqrt(f), t, k);
+      const tb = cfg.turbo || 0; e.tw.frequency.setTargetAtTime(2200 + s.boost * 5200, t, 0.08); e.twG.gain.setTargetAtTime(tb * Math.pow(s.boost, 2) * 0.03, t, 0.08);
+      if (cfg.sc) { e.sc.frequency.setTargetAtTime(rpm / 60 * 3.2, t, k); e.scb.frequency.setTargetAtTime(rpm / 60 * 3.2, t, k); e.scG.gain.setTargetAtTime(cfg.sc * (0.02 + thr * 0.05) * r, t, k); }
+      if (this.lastThr > 0.6 && thr < 0.2) { if (tb && s.boost > 0.45) this.blowoff(tb); if (cfg.pops && r > 0.55) this.popT = 0.7 * cfg.pops; }
+      if (this.popT > 0) { this.popT -= dt; if (Math.random() < dt * 22 * cfg.pops) this.pop(); }
+      this.lastThr = thr;
     } else if (e) {
       const cfg = this.cfg; const rl = this.spec.redline; let rpm = s.rpm; if (this.flare > 0) { this.flare -= dt; rpm = Math.max(rpm, (this.spec.idle || 800) * (1 + Math.sin((0.6 - this.flare) / 0.6 * Math.PI) * 1.6)); }
       const thr = s.thr; const r = clamp(rpm / rl, 0, 1.05); const fCycle = rpm / 120; const fFire = rpm / 60 * cfg.cyl / 2;
@@ -147,25 +174,14 @@ export class AudioFX {
       if (this.popT > 0) { this.popT -= dt; if (Math.random() < dt * 22 * cfg.pops) this.pop(); }
       this.lastThr = thr;
     }
-    // tires & environment
-    const skid = clamp(s.skid, 0, 1) * clamp(sp / 4, 0, 1); const onAsph = s.surf === 'asphalt' || s.surf === 'curb' || s.surf === 'snowroad';
-    this.sqGain.gain.setTargetAtTime(onAsph ? skid * 0.32 : skid * 0.05, t, 0.04); this.sq1.frequency.setTargetAtTime(900 + skid * 500, t, 0.1);
-    this.roadGain.gain.setTargetAtTime(clamp(sp / 45, 0, 1) * (onAsph ? 0.32 : 0.5), t, 0.1);
-    this.windGain.gain.setTargetAtTime(Math.pow(clamp(sp / 70, 0, 1.3), 2) * (s.fp ? 0.08 : 0.22), t, 0.1);
-    const off = (s.surf === 'gravel' || s.surf === 'dirt' || s.surf === 'sand' || s.surf === 'grass' || s.surf === 'snow') ? 1 : 0;
-    this.gravGain.gain.setTargetAtTime(off * clamp(sp / 18, 0, 1) * (s.surf === 'grass' || s.surf === 'snow' ? 0.08 : 0.2), t, 0.08);
-    this.scrGain.gain.setTargetAtTime(s.scrape * clamp(sp / 10, 0, 1) * 0.35, t, 0.05);
-    this.waterGain.gain.setTargetAtTime(s.surf === 'water' ? clamp(sp / 8, 0.1, 1) * 0.5 : 0, t, 0.1);
+    // (no tyre / road / wind / gravel / water noise: engine sound only)
     this.hornGain.gain.setTargetAtTime(s.horn ? 0.12 : 0, t, 0.015);
     if (s.siren && !this.sir) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 950; const lfo = c.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.32; const lg = c.createGain(); lg.gain.value = 380; lfo.connect(lg).connect(o.frequency); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.09, t, 0.05); o.connect(lp).connect(g).connect(this.fx); o.start(); lfo.start(); this.sir = { o, lfo, g }; }
     if (!s.siren && this.sir) { const x = this.sir; x.g.gain.setTargetAtTime(0, t, 0.05); setTimeout(() => { try { x.o.stop(); x.lfo.stop(); } catch (_) { } }, 300); this.sir = null; }
   }
-  burst(dur, f0, f1, type, gain, q = 1, when = 0) {
-    const c = this.ctx, t = c.currentTime + when; const s = c.createBufferSource(); s.buffer = this.noiseBuf; const b = c.createBiquadFilter(); b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f0, t); b.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    const g = c.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(b).connect(g).connect(this.fx); s.start(t, Math.random()); s.stop(t + dur + 0.05);
-  }
+  burst() { } // noise bursts removed: no hiss / whoosh sounds
   blowoff(tb) { this.burst(0.45, 3800, 700, 'bandpass', 0.22 * tb, 1.5); }
-  pop() { this.burst(0.05 + Math.random() * 0.06, 1400, 300, 'lowpass', 0.35 + Math.random() * 0.4, 1); const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.06); const g = c.createGain(); g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07); o.connect(g).connect(this.fx); o.start(t); o.stop(t + 0.08); }
+  pop() { const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.06); const g = c.createGain(); g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07); o.connect(g).connect(this.fx); o.start(t); o.stop(t + 0.08); }
   shift(up) { if (!this.ctx) return; this.burst(0.06, 500, 150, 'lowpass', 0.18, 2); if (up && this.cfg && this.cfg.turbo) this.burst(0.25, 3000, 1200, 'bandpass', 0.06 * this.cfg.turbo, 2); }
   crash(v, kind) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime; const vol = clamp(v / 22, 0.12, 1.2);
@@ -179,9 +195,43 @@ export class AudioFX {
     } else this.burst(0.18, 500, 120, 'lowpass', vol * 0.6, 3);
     if (v > 13) for (let i = 0; i < 14; i++) this.burst(0.03 + Math.random() * 0.06, 6000 + Math.random() * 4000, 3000, 'highpass', 0.12 * vol, 1, 0.02 + Math.random() * 0.5);
   }
-  thud(v) { if (!this.ctx) return; this.burst(0.12, 900, 120, 'lowpass', clamp(v / 15, 0.05, 0.4), 2); }
+  thud(v) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(35, t + 0.12); const g = c.createGain(); g.gain.setValueAtTime(clamp(v / 15, 0.05, 0.4), t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.14); o.connect(g).connect(this.fx); o.start(t); o.stop(t + 0.16); }
 }
 
+// friends' engines: one small engine per remote car, placed in 3D so it fades with distance
+AudioFX.prototype.remoteVoice = function (spec) {
+  if (!this.ctx || !spec || !spec.sound) return null; const c = this.ctx, cfg = spec.sound; if (cfg.type === 'bicycle') return null;
+  const pan = c.createPanner(); pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 8; pan.rolloffFactor = 1.0; pan.maxDistance = 1000;
+  const g = c.createGain(); g.gain.value = 0; g.connect(pan).connect(this.remBus); const v = { pan, g, cfg, spec, nodes: [], on: false };
+  if (cfg.type === 'ev') { const o1 = c.createOscillator(), o2 = c.createOscillator(); o2.type = 'triangle'; const a = c.createGain(), b = c.createGain(); a.gain.value = 0.16; b.gain.value = 0.05; o1.connect(a).connect(g); o2.connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.ev = [o1, o2]; }
+  else if (cfg.type === 'heli') { const re = new Float32Array(40), im = new Float32Array(40); for (let i = 1; i < 40; i++) re[i] = Math.exp(-i * 0.12); const o = c.createOscillator(); o.setPeriodicWave(c.createPeriodicWave(re, im)); const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 220; const a = c.createGain(); a.gain.value = 0.7; o.connect(l).connect(a).connect(g); o.start(); v.nodes.push(o); v.heli = o; }
+  else {
+    let node = null; if (this.wk) try { node = new AudioWorkletNode(c, 'alldrive-engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1], processorOptions: { ...cfg, redline: spec.redline, idle: spec.idle } }); } catch (_) { node = null; }
+    const f = cfg.formant || 1; const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 1800 * Math.sqrt(f); l.Q.value = 0.6; const lo = c.createBiquadFilter(); lo.type = 'lowshelf'; lo.frequency.value = 160 * f; lo.gain.value = 5; const a = c.createGain(); a.gain.value = node ? 3.0 : 0.7; l.connect(lo).connect(a).connect(g); v.lp = l;
+    if (node) { node.connect(l, 0); v.wk = node; v.rpmP = node.parameters.get('rpm'); v.loadP = node.parameters.get('load'); v.rpmP.value = spec.idle || 800; }
+    else { const o = c.createOscillator(); o.setPeriodicWave(engineWave(c, cfg)); o.connect(l); o.start(); v.nodes.push(o); v.osc = o; }
+  }
+  return v;
+};
+AudioFX.prototype.remoteUpdate = function (v, x, y, z, rpm, thr, on) {
+  if (!v || !this.ctx) return; const t = this.ctx.currentTime, P = v.pan;
+  if (P.positionX) { P.positionX.setTargetAtTime(x, t, 0.04); P.positionY.setTargetAtTime(y, t, 0.04); P.positionZ.setTargetAtTime(z, t, 0.04); } else P.setPosition(x, y, z);
+  v.g.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.15 : 0.08); v.on = on; if (!on) return;
+  const sp = v.spec, rl = sp.redline || 7000, r = clamp(rpm / rl, 0, 1.05), load = clamp(thr, 0, 1);
+  if (v.wk) { v.rpmP.setTargetAtTime(Math.max(0, rpm), t, 0.03); v.loadP.setTargetAtTime(load, t, 0.05); v.lp.frequency.setTargetAtTime((800 + r * 2400 + load * 1600) * Math.sqrt(v.cfg.formant || 1), t, 0.05); }
+  else if (v.osc) { v.osc.frequency.setTargetAtTime(Math.max(1, rpm / 120), t, 0.03); v.lp.frequency.setTargetAtTime(500 + r * 2600, t, 0.05); }
+  else if (v.ev) { const m = rpm / 60; v.ev[0].frequency.setTargetAtTime(Math.max(30, m * 4), t, 0.05); v.ev[1].frequency.setTargetAtTime(Math.max(60, m * 8.5), t, 0.05); }
+  else if (v.heli) v.heli.frequency.setTargetAtTime(Math.max(0.5, 4 * 6.6 * clamp(rpm / 100, 0, 1)), t, 0.05);
+};
+AudioFX.prototype.remoteDrop = function (v) {
+  if (!v || !this.ctx) return; const t = this.ctx.currentTime; v.g.gain.setTargetAtTime(0, t, 0.05);
+  setTimeout(() => { for (const n of v.nodes) try { n.stop(); } catch (_) { } if (v.wk) try { v.wk.port.postMessage({ stop: true }); v.wk.disconnect(); } catch (_) { } try { v.pan.disconnect(); } catch (_) { } }, 300);
+};
+AudioFX.prototype.setListener = function (p, f, u) {
+  if (!this.ctx) return; const L = this.ctx.listener, t = this.ctx.currentTime;
+  if (L.positionX) { L.positionX.setTargetAtTime(p.x, t, 0.02); L.positionY.setTargetAtTime(p.y, t, 0.02); L.positionZ.setTargetAtTime(p.z, t, 0.02); L.forwardX.setTargetAtTime(f.x, t, 0.02); L.forwardY.setTargetAtTime(f.y, t, 0.02); L.forwardZ.setTargetAtTime(f.z, t, 0.02); L.upX.setTargetAtTime(u.x, t, 0.02); L.upY.setTargetAtTime(u.y, t, 0.02); L.upZ.setTargetAtTime(u.z, t, 0.02); }
+  else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
+};
 AudioFX.prototype.bell = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [f, g0, d] of [[2950, 0.16, 0.9], [4380, 0.07, 0.5], [6120, 0.03, 0.3]]) for (const dt of [0, 0.16]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; const g = c.createGain(); g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(g0, t + dt + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + d); o.connect(g).connect(this.fx); o.start(t + dt); o.stop(t + dt + d + 0.05); } };
 AudioFX.prototype.airbrake = function () { if (!this.ctx) return; this.burst(0.7, 6000, 2500, 'highpass', 0.18, 0.7); };
 AudioFX.prototype.setUnder = function (on) { if (!this.ctx || !this.uwF) return; this.uwF.frequency.setTargetAtTime(on ? 650 : 22000, this.ctx.currentTime, 0.08); };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, clamp, lerp, smooth } from './util.js';
+export const HOOK = {}; // filled by vehicles2.js (seated driver builder)
 
 // ------------------------------------------------------------------ car catalogue
 // t = 0 rear .. 1 front.  +x = car's left, +z = forward, y up. Units: meters.
@@ -110,7 +111,7 @@ export const CARS = [
     inter: { leather: '#e7e3dc', stitch: '#b7b0a5', trim: 'white', seats: 5, accent: 0x29e0ff },
   },
   {
-    id: 'formula', cat: '스포츠', kind: 'car', badge: 'F', name: '포뮬러 X', cls: '오픈휠 싱글시터', engine: '1.6L V6 터보 하이브리드', hp: 1000, torque: 640, mass: 800, drive: 'RWD', top: 345, z100: 2.5,
+    id: 'formula', cat: '스포츠', kind: 'car', badge: 'F', name: '포뮬러 X', cls: '오픈휠 싱글시터', engine: '1.6L V6 터보 하이브리드', hp: 1000, torque: 640, mass: 800, drive: 'RWD', top: 345, z100: 2.2,
     desc: '헤일로와 거대한 윙, 1.5톤 다운포스의 레이스카',
     gears: [2.9, 2.3, 1.9, 1.62, 1.42, 1.26, 1.13, 1.02], final: 5.8, redline: 15000, idle: 4000, grip: 1.5, cgz: -0.2, hcg: 0.28, curve: 'turbo', down: 4.2, maxSteer: 0.42,
     sound: { type: 'v6', cyl: 6, rough: 0.08, formant: 1.7, turbo: 0.45, pops: 0.4, sc: 0 },
@@ -137,7 +138,7 @@ export const CARS = [
     inter: { leather: '#2a2a2c', stitch: '#555555', trim: 'alu', seats: 5, accent: 0xffaa33, meter: true },
   },
   {
-    id: 'police', cat: '공공', kind: 'car', badge: 'P', name: '폴리스 인터셉터', cls: '경찰 순찰차', engine: '3.5L V6 트윈터보', hp: 400, torque: 560, mass: 2000, drive: 'AWD', top: 240, z100: 5.4,
+    id: 'police', cat: '공공', kind: 'car', badge: 'P', name: '폴리스 인터셉터', cls: '경찰 순찰차', engine: '3.5L V6 트윈터보', hp: 400, torque: 560, mass: 2250, drive: 'AWD', top: 240, z100: 4.7,
     desc: '경광등과 사이렌(경적 버튼), 푸시바를 단 순찰차',
     gears: [4.7, 3.1, 2.1, 1.67, 1.29, 1.0, 0.84, 0.67], final: 3.15, redline: 6800, idle: 700, grip: 1.05, cgz: 0.1, hcg: 0.55, curve: 'turbo',
     sound: { type: 'v6', cyl: 6, rough: 0.25, formant: 0.95, turbo: 0.6, pops: 0.2, sc: 0 }, siren: true,
@@ -163,7 +164,7 @@ export const CARS = [
     inter: { leather: '#c9a27e', stitch: '#8a6a4a', trim: 'wood', seats: 4, accent: 0xffcc88 },
   },
   {
-    id: 'van', cat: '일상', kind: 'car', badge: 'C', name: '캠퍼 밴', cls: '캠핑 밴', engine: '2.2L 직렬4 디젤', hp: 180, torque: 440, mass: 2300, drive: 'RWD', top: 170, z100: 11.5,
+    id: 'van', cat: '일상', kind: 'car', badge: 'C', name: '캠퍼 밴', cls: '캠핑 밴', engine: '2.2L 직렬4 디젤', hp: 180, torque: 440, mass: 2300, drive: 'RWD', top: 170, z100: 9.4,
     desc: '투톤 차체와 루프 서핑보드, 캠핑 감성 미니밴',
     gears: [4.2, 2.5, 1.6, 1.2, 1.0, 0.8], final: 3.9, redline: 4500, idle: 750, grip: 0.94, cgz: 0.1, hcg: 0.85, curve: 'turbo',
     sound: { type: 'diesel', cyl: 4, rough: 0.7, formant: 0.65, turbo: 0.5, pops: 0, sc: 0 },
@@ -176,7 +177,7 @@ export const CARS = [
     inter: { leather: '#8a6f55', stitch: '#e8d9b5', trim: 'wood', seats: 5, accent: 0xffbb66 },
   },
   {
-    id: 'ambulance', cat: '공공', kind: 'car', badge: 'A', name: '119 구급차', cls: '구급차', engine: '2.5L 직렬4 디젤', hp: 175, torque: 430, mass: 2700, drive: 'RWD', top: 165, z100: 12.5,
+    id: 'ambulance', cat: '공공', kind: 'car', badge: 'A', name: '119 구급차', cls: '구급차', engine: '2.5L 직렬4 디젤', hp: 175, torque: 430, mass: 2700, drive: 'RWD', top: 165, z100: 11.2,
     desc: '경광등과 사이렌(경적 버튼)을 단 119 구급차',
     gears: [4.2, 2.5, 1.6, 1.2, 1.0, 0.8], final: 3.9, redline: 4500, idle: 750, grip: 0.94, cgz: 0.1, hcg: 0.85, curve: 'turbo',
     sound: { type: 'diesel', cyl: 4, rough: 0.7, formant: 0.65, turbo: 0.5, pops: 0, sc: 0 }, siren: true,
@@ -202,7 +203,7 @@ export const CARS = [
     inter: { leather: '#2b5aa0', stitch: '#1a3a6a', trim: 'alu', seats: 1, accent: 0x9ad0ff, kind: 'bus' },
   },
   {
-    id: 'monster', cat: '특수', kind: 'car', badge: 'M', name: '몬스터 빅풋', cls: '몬스터 트럭', engine: '8.8L V8 슈퍼차저', hp: 1500, torque: 1800, mass: 5000, drive: 'AWD', top: 160, z100: 4.6,
+    id: 'monster', cat: '특수', kind: 'car', badge: 'M', name: '몬스터 빅풋', cls: '몬스터 트럭', engine: '8.8L V8 슈퍼차저', hp: 1500, torque: 1800, mass: 5000, drive: 'AWD', top: 160, z100: 4.0,
     desc: '1.7m 거대 타이어, 롱 트래블 서스펜션과 불꽃 데칼',
     gears: [2.5, 1.6, 1.15, 0.9], final: 14.5, redline: 7000, idle: 900, grip: 1.1, cgz: 0.1, hcg: 1.55, curve: 'sc', susp: { sag: 0.28, travel: 0.5 }, maxSteer: 0.55,
     sound: { type: 'v8', cyl: 8, rough: 0.9, formant: 0.6, turbo: 0, pops: 1, sc: 1 },
@@ -213,6 +214,110 @@ export const CARS = [
       cab: { r0: .385, r1: .4, f1: .63, f0: .73, h: .6, base: .9, top: .85, b: .49, rf: .25, rp: 1, fp: 1.4, crown: .02 }, bed: [.025, .385] },
     style: { hl: 'square', hlX: .7, hlY: 2.24, hlW: .34, hlH: .16, tl: 'vertical', tlY: 2.24, grille: 'truck', gY: 2.12, rim: 'beadlock', rimCol: 0x1c1d20, caliper: 0x222222, rimFrac: 0.5, lugs: true, chassis: true, stacks: true, livery: 'flames', exhaust: 0 },
     inter: { leather: '#1d1d1f', stitch: '#ff5a00', trim: 'carbon', seats: 2, accent: 0xff5a00 },
+  },
+  {
+    id: 'mini', cat: '일상', kind: 'car', badge: 'm', name: '포포 미니', cls: '경차', engine: '1.0L 직렬3 터보', hp: 100, torque: 172, mass: 960, drive: 'FWD', top: 165, z100: 11.5,
+    desc: '골목도 쏙쏙, 동글동글 귀여운 투톤 경차',
+    gears: [3.5, 1.95, 1.3, 1.0, 0.82], final: 4.3, redline: 6500, idle: 800, grip: 0.9, cgz: 0.1, hcg: 0.62, curve: 'turbo',
+    sound: { type: 'i4', cyl: 3, rough: 0.35, formant: 1.35, turbo: 0.3, pops: 0, sc: 0 },
+    paints: ['#9fd8c8', '#f6d55c', '#f4a6b8', '#8fc1e3', '#f2f2f0', '#d64545'], metal: 0.12,
+    shape: { L: 3.6, W: 1.62, clear: 0.15, zf: 1.17, zr: -1.13, wr: 0.3, ww: 0.185, track: 1.42, liftF: 0.12, liftR: 0.12,
+      belt: [[0, .64], [.02, .84], [.08, .9], [.3, .9], [.6, .89], [.78, .86], [.9, .8], [.97, .68], [1, .56]],
+      pf: 4, pr: 10, hf: 3, hr: 9, n: 4.4, tumble: .1, tuck: .2, flare: .04, rock: .17,
+      cab: { r0: .02, r1: .06, f1: .62, f0: .8, h: .64, base: .88, top: .82, b: .44, rf: .3, rp: 1.1, fp: 1.7, crown: .02 } },
+    style: { hl: 'round', hlX: .62, hlY: .8, tl: 'vertical', tlY: .96, grille: 'wide', gY: .5, rim: 'aero', rimCol: 0xe6e8ea, caliper: 0x333333, roofPaint: '#f4f4f2', exhaust: 1 },
+    inter: { leather: '#d9cbb5', stitch: '#8a7a64', trim: 'alu', seats: 4, accent: 0x66ddcc },
+  },
+  {
+    id: 'minivan', cat: '일상', kind: 'car', badge: 'F', name: '패밀리 원', cls: '미니밴', engine: '3.5L V6', hp: 290, torque: 350, mass: 2100, drive: 'FWD', top: 200, z100: 8.2,
+    desc: '슬라이딩 도어와 넓은 3열 시트, 가족 여행용 미니밴',
+    gears: [4.4, 2.8, 1.9, 1.45, 1.15, 0.95, 0.76], final: 3.6, redline: 6600, idle: 700, grip: 0.95, cgz: 0.1, hcg: 0.7, curve: 'na',
+    sound: { type: 'v6', cyl: 6, rough: 0.2, formant: 0.95, turbo: 0, pops: 0, sc: 0 },
+    paints: ['#e9ebee', '#2b3440', '#8b1e2b', '#5c6b75', '#1f4f8b', '#c8b79a'], metal: 0.45,
+    shape: { L: 5.15, W: 1.98, clear: 0.16, zf: 1.6, zr: -1.48, wr: 0.35, ww: 0.235, track: 1.7, liftF: 0.14, liftR: 0.14,
+      belt: [[0, .72], [.02, .96], [.06, 1.0], [.5, 1.0], [.75, .98], [.85, .94], [.93, .86], [.98, .74], [1, .6]],
+      pf: 5, pr: 12, hf: 4, hr: 10, n: 5, tumble: .08, tuck: .18, flare: .02, rock: .18,
+      cab: { r0: .02, r1: .05, f1: .7, f0: .84, h: .78, base: .9, top: .84, b: .5, c: .26, pillars: [.68], rf: .22, rp: 1.1, fp: 1.5, crown: .015 } },
+    style: { hl: 'slim', hlX: .68, hlY: .9, hlW: .4, hlH: .12, tl: 'vertical', tlY: 1.05, grille: 'big', gY: .66, rim: 'multi', rimCol: 0xc9ccd0, caliper: 0x333333, chrome: true, rack: true, exhaust: 1 },
+    inter: { leather: '#c9c0b0', stitch: '#7a7062', trim: 'wood', seats: 7, accent: 0x66ccff },
+  },
+  {
+    id: 'jeep', cat: '특수', kind: 'car', badge: 'J', name: '트레일 4X4', cls: '오프로더', engine: '3.6L V6', hp: 285, torque: 353, mass: 2050, drive: 'AWD', top: 180, z100: 7.6,
+    desc: '각진 차체, 커다란 펜더와 뒤쪽 스페어 타이어의 정통 오프로더',
+    gears: [4.7, 3.1, 2.1, 1.67, 1.29, 1.0, 0.84, 0.67], final: 3.73, redline: 6400, idle: 700, grip: 1.0, cgz: 0.05, hcg: 0.78, curve: 'na',
+    sound: { type: 'v6', cyl: 6, rough: 0.4, formant: 0.8, turbo: 0, pops: 0, sc: 0 },
+    paints: ['#4a5a3a', '#d9a441', '#b8282e', '#f1f1ef', '#1c1d20', '#2e6fb0'], metal: 0.15,
+    shape: { L: 4.4, W: 1.92, clear: 0.3, zf: 1.36, zr: -1.26, wr: 0.42, ww: 0.3, track: 1.62, liftF: 0.08, liftR: 0.08,
+      belt: [[0, .98], [.02, 1.12], [.5, 1.12], [.7, 1.12], [.8, 1.1], [.92, 1.06], [.98, 1.0], [1, .92]],
+      pf: 10, pr: 14, hf: 8, hr: 12, n: 7, tumble: .04, tuck: .08, flare: .1, rock: .22, fender: .08,
+      cab: { r0: .03, r1: .05, f1: .6, f0: .66, h: .64, base: .93, top: .9, b: .45, rf: .1, rp: 1, fp: 1.2, crown: 0 } },
+    style: { hl: 'round', hlX: .62, hlY: 1.0, tl: 'vertical', tlY: 1.06, grille: 'truck', gY: .92, rim: 'beadlock', rimCol: 0x2a2c30, caliper: 0x222222, lugs: true, pushbar: true, rack: true, cladding: true, spare: true, exhaust: 1 },
+    inter: { leather: '#3a3530', stitch: '#8a7a64', trim: 'alu', seats: 4, accent: 0xffaa33 },
+  },
+  {
+    id: 'rally', cat: '스포츠', kind: 'car', badge: 'W', name: '랠리 RS', cls: '랠리카', engine: '2.0L 직렬4 터보', hp: 380, torque: 480, mass: 1250, drive: 'AWD', top: 210, z100: 3.2,
+    desc: '흙길도 날아다니는 랠리카. 지붕 스쿠프와 안개등, 머드가드',
+    gears: [3.0, 2.2, 1.7, 1.38, 1.15, 0.98], final: 4.6, redline: 7500, idle: 1000, grip: 1.18, cgz: 0.1, hcg: 0.52, curve: 'turbo',
+    sound: { type: 'i4', cyl: 4, rough: 0.45, formant: 1.15, turbo: 1.0, pops: 1, sc: 0 },
+    paints: ['#f2f2f2', '#0b3d91', '#e10600', '#ffd000', '#111111'], metal: 0.25,
+    shape: { L: 4.15, W: 1.88, clear: 0.2, zf: 1.33, zr: -1.29, wr: 0.34, ww: 0.24, track: 1.6, liftF: 0.14, liftR: 0.14,
+      belt: [[0, .74], [.02, .94], [.06, 1.0], [.15, 1.01], [.4, .99], [.6, .96], [.7, .92], [.8, .86], [.9, .78], [.97, .64], [1, .52]],
+      pf: 4, pr: 9, hf: 3.5, hr: 8, n: 4.3, tumble: .18, tuck: .2, flare: .1, rock: .17,
+      cab: { r0: .03, r1: .13, f1: .58, f0: .72, h: .48, base: .87, top: .74, b: .4, rf: .34, rp: 1.4, fp: 1.5, crown: .03 } },
+    style: { hl: 'slim', hlX: .66, hlY: .72, hlW: .36, hlH: .09, tl: 'slim', tlY: .92, grille: 'wide', gY: .44, rim: 'multi', rimCol: 0xf2f2f2, caliper: 0xff6a00, roofwing: true, scoop: true, livery: 'rally', lightpod: true, mudflaps: true, exhaust: 1, intakes: true },
+    inter: { leather: '#1c1c1e', stitch: '#ff6a00', trim: 'carbon', seats: 2, accent: 0xff6a00 },
+  },
+  {
+    id: 'limo', cat: '일상', kind: 'car', badge: 'L', name: '로열 리무진', cls: '리무진', engine: '6.6L V12 트윈터보', hp: 560, torque: 800, mass: 2900, drive: 'RWD', top: 250, z100: 5.6,
+    desc: '아주 긴 차체에 창문이 줄줄이, 뒷좌석이 넓은 리무진',
+    gears: [5.0, 3.2, 2.14, 1.72, 1.31, 1.0, 0.82, 0.64], final: 2.93, redline: 6500, idle: 600, grip: 1.0, cgz: 0.1, hcg: 0.55, curve: 'turbo',
+    sound: { type: 'v12', cyl: 12, rough: 0.1, formant: 1.0, turbo: 0.3, pops: 0, sc: 0 },
+    paints: ['#0b0b0c', '#f3f3f1', '#c9ccd1', '#3a0f14', '#1b2a41'], metal: 0.65,
+    shape: { L: 6.6, W: 1.95, clear: 0.15, zf: 2.3, zr: -2.25, wr: 0.37, ww: 0.25, track: 1.66, liftF: 0.14, liftR: 0.14,
+      belt: [[0, .64], [.02, .88], [.06, .96], [.15, .99], [.5, .98], [.75, .96], [.85, .92], [.93, .85], [.98, .73], [1, .6]],
+      pf: 5, pr: 6, hf: 4, hr: 4, n: 4.4, tumble: .16, tuck: .22, flare: .02, rock: .15,
+      cab: { r0: .15, r1: .25, f1: .66, f0: .76, h: .52, base: .88, top: .78, b: .58, c: .42, pillars: [.32], rf: .34, rp: 1.5, fp: 1.5, crown: .02 } },
+    style: { hl: 'slim', hlX: .66, hlY: .76, hlW: .42, hlH: .1, tl: 'wide', tlY: .9, grille: 'big', gY: .6, rim: 'multi', rimCol: 0xd8dadd, caliper: 0x333333, chrome: true, exhaust: 2 },
+    inter: { leather: '#e8dcc8', stitch: '#8a6a4a', trim: 'wood', seats: 5, accent: 0xffcc88 },
+  },
+  {
+    id: 'wagon', cat: '일상', kind: 'car', badge: 'E', name: '에스테이트 왜건', cls: '왜건', engine: '2.0L 직렬4 터보', hp: 260, torque: 370, mass: 1680, drive: 'AWD', top: 240, z100: 6.2,
+    desc: '길게 뻗은 지붕과 넓은 트렁크, 루프랙 왜건',
+    gears: [4.2, 2.6, 1.7, 1.25, 1.0, 0.82, 0.65], final: 3.7, redline: 6800, idle: 750, grip: 1.02, cgz: 0.1, hcg: 0.55, curve: 'turbo',
+    sound: { type: 'i4', cyl: 4, rough: 0.2, formant: 1.0, turbo: 0.6, pops: 0, sc: 0 },
+    paints: ['#2f4f4f', '#c9ccd1', '#7a2e2e', '#e9ebee', '#1d2a3a', '#6b5a43'], metal: 0.55,
+    shape: { L: 4.9, W: 1.86, clear: 0.15, zf: 1.45, zr: -1.4, wr: 0.34, ww: 0.235, track: 1.6, liftF: 0.14, liftR: 0.14,
+      belt: [[0, .7], [.02, .9], [.08, .96], [.3, .97], [.6, .95], [.75, .93], [.85, .89], [.92, .83], [.98, .71], [1, .59]],
+      pf: 5, pr: 10, hf: 4, hr: 9, n: 4.3, tumble: .16, tuck: .22, flare: .03, rock: .15,
+      cab: { r0: .03, r1: .08, f1: .6, f0: .74, h: .5, base: .88, top: .78, b: .45, c: .2, rf: .3, rp: 1.2, fp: 1.5, crown: .02 } },
+    style: { hl: 'slim', hlX: .66, hlY: .74, hlW: .4, hlH: .1, tl: 'slim', tlY: .9, grille: 'wide', gY: .5, rim: 'y', rimCol: 0xb8bcc0, caliper: 0x1e5bd6, rack: true, exhaust: 2 },
+    inter: { leather: '#2b2b2d', stitch: '#9aa0a6', trim: 'alu', seats: 5, accent: 0x4fa3ff },
+  },
+  {
+    id: 'schoolbus', cat: '공공', kind: 'car', badge: 'S', name: '노랑 통학버스', cls: '어린이 통학버스', engine: '2.5L 직렬4 디젤', hp: 170, torque: 400, mass: 3300, drive: 'RWD', top: 130, z100: 17,
+    desc: '노란색 어린이 통학버스. 지붕 표시등과 큰 거울',
+    gears: [4.4, 2.6, 1.6, 1.2, 1.0, 0.8], final: 4.3, redline: 4200, idle: 750, grip: 0.92, cgz: 0.1, hcg: 0.95, curve: 'turbo',
+    sound: { type: 'diesel', cyl: 4, rough: 0.7, formant: 0.6, turbo: 0.5, pops: 0, sc: 0 },
+    paints: ['#f6c400', '#f2a900'], metal: 0.12,
+    shape: { L: 6.1, W: 2.02, clear: 0.2, zf: 2.0, zr: -1.85, wr: 0.37, ww: 0.24, track: 1.72, liftF: 0.16, liftR: 0.14,
+      belt: [[0, .86], [.03, 1.02], [.5, 1.04], [.85, 1.04], [.91, 1.0], [.97, .86], [1, .7]],
+      pf: 6, pr: 14, hf: 4, hr: 12, n: 6, tumble: .05, tuck: .12, flare: .02, rock: .2,
+      cab: { r0: .02, r1: .04, f1: .86, f0: .93, h: 1.08, base: .94, top: .9, b: .7, pillars: [.2, .36, .52], rf: .16, rp: 1, fp: 1.2, crown: .01 } },
+    style: { hl: 'round', hlX: .7, hlY: .8, tl: 'vertical', tlY: 1.0, grille: 'big', gY: .66, rim: 'steel', rimCol: 0xf2f2f2, caliper: 0x333333, bumpers: true, bigMirrors: true, roofSign: '어린이', livery: 'school', exhaust: 1 },
+    inter: { leather: '#3a5f8a', stitch: '#d9d9d9', trim: 'alu', seats: 5, accent: 0xffcc33 },
+  },
+  {
+    id: 'icecream', cat: '특수', kind: 'car', badge: 'I', name: '스윗 아이스크림', cls: '아이스크림 트럭', engine: '2.2L 직렬4 디젤', hp: 160, torque: 380, mass: 2700, drive: 'RWD', top: 150, z100: 13,
+    desc: '지붕에 커다란 아이스크림이 올라간 알록달록 푸드트럭',
+    gears: [4.2, 2.5, 1.6, 1.2, 1.0, 0.8], final: 4.1, redline: 4500, idle: 750, grip: 0.92, cgz: 0.1, hcg: 0.9, curve: 'turbo',
+    sound: { type: 'diesel', cyl: 4, rough: 0.6, formant: 0.65, turbo: 0.4, pops: 0, sc: 0 },
+    paints: ['#f9c6d3', '#bfe7f2', '#fff1a8', '#ffffff', '#cbb8f0'], metal: 0.1,
+    shape: { L: 5.3, W: 1.98, clear: 0.2, zf: 1.7, zr: -1.6, wr: 0.36, ww: 0.23, track: 1.68, liftF: 0.16, liftR: 0.14,
+      belt: [[0, .86], [.03, 1.02], [.5, 1.04], [.82, 1.04], [.9, 1.0], [.97, .86], [1, .7]],
+      pf: 6, pr: 14, hf: 4, hr: 12, n: 6, tumble: .05, tuck: .12, flare: .02, rock: .2,
+      cab: { r0: .02, r1: .04, f1: .84, f0: .93, h: 1.0, base: .94, top: .9, b: .68, pillars: [.48], rf: .18, rp: 1, fp: 1.2, crown: .01 } },
+    style: { hl: 'round', hlX: .7, hlY: .8, tl: 'round', tlY: 1.0, grille: 'big', gY: .66, rim: 'dish', rimCol: 0xf2f0ea, caliper: 0x333333, rimFrac: 0.62, roofPaint: '#fff4f8', bumpers: true, chrome: true, livery: 'icecream', cone: true, exhaust: 1 },
+    inter: { leather: '#f4b6c2', stitch: '#ffffff', trim: 'alu', seats: 2, accent: 0xff88bb },
   },
 ];
 
@@ -549,7 +654,7 @@ export function buildCar(spec, opt = {}) {
   // ---------------------------------------------------- interior
   let inter = null;
   if (!lod && opt.interior !== false) { const k = { zOf, shoulder, cabH, C, S, paint, L, yTop }; inter = spec.inter.kind === 'bus' ? buildBusInterior(spec, k) : spec.inter.kind === 'formula' ? buildFormulaInterior(spec, k) : buildInterior(spec, k); }
-  if (inter) root.add(inter.group);
+  if (inter) { root.add(inter.group); if (inter.drv && HOOK.seat) inter.driver = HOOK.seat(inter, inter.drv, spec); }
 
   // ---------------------------------------------------- merge static body parts (fewer draw calls)
   { const merges = flattenByMaterial(body, new Set(lampGroups.filter(l => l.kind === 'mirror').map(l => l.g)), new Set([paint, roofMat, M.trim, M.gloss, M.chrome, M.darkChrome, M.head, M.well, M.liner, M.exhaust, M.black]));
@@ -831,7 +936,8 @@ function buildInterior(spec, k) {
   let meter = null, mtm = null; if (I.meter) { meter = canvasScreen(256, 96); const box = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.09), M.gloss); box.position.set(-0.05, dTop + 0.05, dz0 - depth + 0.12); g.add(box); mtm = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.055), new THREE.MeshBasicMaterial({ map: meter.tex, toneMapped: false })); mtm.position.set(-0.05, dTop + 0.05, dz0 - depth + 0.074); mtm.rotation.set(0.15, Math.PI, 0); g.add(mtm); }
   flattenByMaterial(g, new Set([sw0, clm, scm, bez, rv, mtm].filter(Boolean)));
   g.traverse(o => { if (o.isMesh) { o.receiveShadow = true; } });
-  return { group: g, steer, cluster: cl, screen: sc, meter, eye: new THREE.Vector3(drvX, eyeY, eyeZ), mirrorMat: rvGlassMat, mirrorMesh: rvg, mirrorPos: rv.position.clone(), accent };
+  const drv = { hip: new THREE.Vector3(drvX, seatY + 0.1, seatZ - 0.06), head: new THREE.Vector3(drvX, eyeY + 0.01, eyeZ - 0.04), sw0, R: 0.172, hz: -0.022, feet: [new THREE.Vector3(drvX + 0.12, floorY + 0.07, eyeZ + 0.6), new THREE.Vector3(drvX - 0.1, floorY + 0.07, eyeZ + 0.62)] };
+  return { group: g, steer, cluster: cl, screen: sc, meter, eye: new THREE.Vector3(drvX, eyeY, eyeZ), mirrorMat: rvGlassMat, mirrorMesh: rvg, mirrorPos: rv.position.clone(), accent, drv };
 }
 
 // ------------------------------------------------------------------ extras: signs, light bars, liveries, special bodies
@@ -859,6 +965,24 @@ function liveryTex(kind, flip, aspect) {
     const cx = W * (flip ? 0.16 : 0.84), cy = H * 0.34, rr = H * 0.2; x.fillStyle = '#1f6fd1'; for (let k = 0; k < 3; k++) { x.save(); x.translate(cx, cy); x.rotate(k * Math.PI / 3); x.fillRect(-rr * 0.28, -rr, rr * 0.56, rr * 2); x.restore(); } x.strokeStyle = '#fff'; x.lineWidth = H * 0.025; x.beginPath(); x.moveTo(cx, cy + rr * 0.7); x.lineTo(cx, cy - rr * 0.7); x.stroke();
   } else if (kind === 'bus') {
     x.fillStyle = '#ffffff'; x.font = `900 ${H * 0.5 | 0}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText('152', W * 0.03, H * 0.5); x.font = `700 ${H * 0.24 | 0}px sans-serif`; x.fillText('시내버스  ·  시청 ↔ 강남역', W * 0.3, H * 0.52);
+  } else if (kind === 'rally') {
+    if (flip) { x.translate(W, 0); x.scale(-1, 1); }
+    x.fillStyle = '#0b3d91'; x.beginPath(); x.moveTo(W * 0.0, H * 0.95); x.lineTo(W * 0.42, H * 0.95); x.lineTo(W * 0.7, H * 0.05); x.lineTo(W * 0.52, H * 0.05); x.closePath(); x.fill();
+    x.fillStyle = '#e10600'; x.beginPath(); x.moveTo(W * 0.46, H * 0.95); x.lineTo(W * 0.56, H * 0.95); x.lineTo(W * 0.84, H * 0.05); x.lineTo(W * 0.74, H * 0.05); x.closePath(); x.fill();
+    x.fillStyle = '#ffd000'; x.fillRect(0, H * 0.82, W * 0.42, H * 0.06);
+    if (flip) { x.setTransform(1, 0, 0, 1, 0, 0); }
+    const nx = flip ? W * 0.7 : W * 0.3; x.fillStyle = '#fff'; x.beginPath(); x.arc(nx, H * 0.45, H * 0.3, 0, Math.PI * 2); x.fill(); x.lineWidth = H * 0.04; x.strokeStyle = '#111'; x.stroke();
+    x.fillStyle = '#111'; x.font = `900 ${H * 0.36 | 0}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('27', nx, H * 0.47);
+    x.fillStyle = '#fff'; x.font = `900 ${H * 0.13 | 0}px sans-serif`; x.textAlign = flip ? 'left' : 'right'; x.fillText('ALL DRIVE RALLY', flip ? W * 0.06 : W * 0.95, H * 0.2);
+  } else if (kind === 'school') {
+    x.fillStyle = '#16181c'; x.fillRect(0, H * 0.06, W, H * 0.05); x.fillRect(0, H * 0.89, W, H * 0.05);
+    x.fillStyle = '#16181c'; x.font = `900 ${H * 0.36 | 0}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText('어린이 통학버스', W * 0.5, H * 0.44);
+    x.font = `800 ${H * 0.15 | 0}px sans-serif`; x.fillText('SCHOOL BUS  ·  어린이 보호차량', W * 0.5, H * 0.74);
+  } else if (kind === 'icecream') {
+    const cols = ['#ff7eb6', '#ffffff', '#7fd6f2', '#ffffff']; for (let i = 0; i < 24; i++) { x.fillStyle = cols[i % 4]; x.fillRect(i * W / 24, H * 0.84, W / 24 + 1, H * 0.16); }
+    x.fillStyle = 'rgba(255,255,255,.9)'; x.beginPath(); x.roundRect(W * 0.08, H * 0.08, W * 0.6, H * 0.62, H * 0.12); x.fill();
+    x.fillStyle = '#e2457a'; x.font = `900 ${H * 0.26 | 0}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText('아이스크림', W * 0.38, H * 0.3); x.fillStyle = '#3aa6c8'; x.font = `800 ${H * 0.14 | 0}px sans-serif`; x.fillText('ICE CREAM · 시원하고 달콤해요', W * 0.38, H * 0.56);
+    const cx = W * 0.84, cy = H * 0.5; x.fillStyle = '#e0a45c'; x.beginPath(); x.moveTo(cx - H * 0.14, cy); x.lineTo(cx + H * 0.14, cy); x.lineTo(cx, cy + H * 0.36); x.closePath(); x.fill(); for (const [dx, dy, c] of [[0, -0.12, '#ff8fb8'], [-0.1, -0.02, '#a8e6cf'], [0.1, -0.02, '#fff3b0']]) { x.fillStyle = c; x.beginPath(); x.arc(cx + dx * H, cy + dy * H, H * 0.12, 0, Math.PI * 2); x.fill(); }
   } else if (kind === 'door') {
     x.fillStyle = '#222'; x.fillRect(0, 0, W, H); for (const s of [0, 0.5]) { x.fillStyle = '#0d151c'; x.fillRect(W * (s + 0.04), H * 0.04, W * 0.42, H * 0.92); const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, 'rgba(120,160,190,.35)'); g.addColorStop(1, 'rgba(20,30,40,.2)'); x.fillStyle = g; x.fillRect(W * (s + 0.04), H * 0.04, W * 0.42, H * 0.92); x.fillStyle = '#9aa0a6'; x.fillRect(W * (s + 0.06), H * 0.48, W * 0.38, H * 0.02); }
     x.fillStyle = '#ffcc00'; x.fillRect(W * 0.485, 0, W * 0.03, H);
@@ -905,7 +1029,7 @@ function buildExtras(spec, k) {
     const board = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ map: bt, roughness: 0.25 })); board.position.set(0.15, y + 0.03, zOf(tm)); board.castShadow = true; body.add(board);
   }
   if (st.livery) {
-    const lv = st.livery; const spots = { police: [0.05 * L, 0.66, L * 0.72, 0.4], taxi: [0.05, 0.66, 1.9, 0.38], flames: [L * 0.14, S.clear + 0.5, L * 0.8, 0.62], stripe: [0, 0.94, L * 0.98, 0.34], ambulance: [0.02, 1.0, L * 0.96, 0.62] }[lv];
+    const lv = st.livery; const spots = { police: [0.05 * L, 0.66, L * 0.72, 0.4], taxi: [0.05, 0.66, 1.9, 0.38], flames: [L * 0.14, S.clear + 0.5, L * 0.8, 0.62], stripe: [0, 0.94, L * 0.98, 0.34], ambulance: [0.02, 1.0, L * 0.96, 0.62], rally: [0.05, 0.6, L * 0.78, 0.42], school: [0.1, 0.72, L * 0.7, 0.36], icecream: [-0.1, 0.7, L * 0.8, 0.56] }[lv];
     for (const dir of ['left', 'right']) { const [cz, cy, w, h] = spots; const r = decal(dir, dir === 'left' ? cz : -cz, cy, w, h, liveryTex(lv, dir === 'right', w / h), null, 40, 10, { metalness: 0.15, roughness: 0.32, alphaTest: 0.3 }); if (r) r.mesh.renderOrder = 1; }
     if (lv === 'police') decal('front', 0, st.gY + 0.19, 0.42, 0.085, { map: textCanvas(512, 100, (x, w, h) => { x.fillStyle = '#1a4aa8'; x.font = '900 70px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('POLICE', w / 2, h / 2); }) }, null, 10, 3, { alphaTest: 0.3, metalness: 0.1 });
   }
@@ -917,6 +1041,27 @@ function buildExtras(spec, k) {
     for (const dir of ['left', 'right']) decal(dir, dir === 'left' ? 2.3 : -1.5, 0.78, 2.6, 0.32, liveryTex('bus', false, 2.6 / 0.32), null, 16, 4, { alphaTest: 0.3, metalness: 0.1 });
   }
   if (st.busDoors) { for (const cz of [S.zf + 1.25, -0.2]) decal('right', cz, 0.74, 1.15, 0.84, liveryTex('door', false, 1.15 / 0.84), null, 8, 6, { alphaTest: 0, metalness: 0.4, roughness: 0.15 }); }
+  if (st.spare) { // spare wheel on the tailgate
+    const y = S.clear + 0.62; const h = rearPos(0, y); const z = (h ? h.p.z : -L / 2) - 0.16; const g = new THREE.Group(); g.position.set(0, y, z);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 14, 32), M.tire); g.add(tire); for (let i = 0; i < 18; i++) { const lug = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.2), M.tire); const a = i / 18 * Math.PI * 2; lug.position.set(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0); lug.rotation.z = a; g.add(lug); }
+    const cover = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.1, 28), paint); cover.rotation.x = Math.PI / 2; cover.position.z = -0.03; g.add(cover); const badge = new THREE.Mesh(new THREE.CircleGeometry(0.12, 20), M.chrome); badge.position.z = -0.081; badge.rotation.y = Math.PI; g.add(badge);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.12), M.gloss); arm.position.set(0, 0, 0.1); g.add(arm); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); body.add(g);
+  }
+  if (st.lightpod) { // four rally lamps on the nose
+    const y = st.gY + 0.04; const h = front(0, y); const z = (h ? h.p.z : L / 2) + 0.07; const lm = new THREE.MeshStandardMaterial({ color: 0xfff6e0, emissive: 0xfff2d0, emissiveIntensity: 0.6, roughness: 0.1 });
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.05), M.gloss); bar.position.set(0, y - 0.11, z - 0.04); body.add(bar);
+    for (const x of [-0.5, -0.17, 0.17, 0.5]) { const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.1, 22), M.gloss); cup.rotation.x = Math.PI / 2; cup.position.set(x, y, z); body.add(cup); const lens = new THREE.Mesh(new THREE.CircleGeometry(0.085, 22), lm); lens.position.set(x, y, z + 0.052); body.add(lens); const rim = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.01, 6, 22), M.chrome); rim.position.set(x, y, z + 0.05); body.add(rim); }
+    lamps.head.push(lm);
+  }
+  if (st.mudflaps) { const fm = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 }); const lt = textCanvas(128, 128, (x, w, h) => { x.fillStyle = '#e10600'; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; x.font = '900 34px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('RALLY', w / 2, h / 2); }); const fm2 = new THREE.MeshStandardMaterial({ map: lt, roughness: 0.8 });
+    for (const az of [S.zf, S.zr]) for (const sx of [-1, 1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(S.ww + 0.08, 0.3, 0.012), az === S.zr ? fm2 : fm); f.position.set(sx * S.track / 2, S.clear + 0.1, az - S.wr - 0.08); body.add(f); } }
+  if (st.cone) { // giant ice cream on the roof
+    const y = roofY(tm) + 0.02, z = zOf(tm) + 0.2; const wt = textCanvas(128, 128, (x, w, h) => { x.fillStyle = '#d8964a'; x.fillRect(0, 0, w, h); x.strokeStyle = '#a86a2a'; x.lineWidth = 5; for (let i = -8; i < 8; i++) { x.beginPath(); x.moveTo(i * 20, 0); x.lineTo(i * 20 + h, h); x.stroke(); x.beginPath(); x.moveTo(i * 20 + h, 0); x.lineTo(i * 20, h); x.stroke(); } }); wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.repeat.set(3, 2);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 28, 1, true), new THREE.MeshStandardMaterial({ map: wt, roughness: 0.75, side: THREE.DoubleSide })); cone.rotation.x = Math.PI; cone.position.set(0, y + 0.52, z); body.add(cone);
+    const sc = [[0, 1.12, 0, 0.42, 0xff8fb8], [-0.18, 1.42, 0.04, 0.34, 0xa8e6cf], [0.17, 1.44, -0.04, 0.33, 0xfff3b0], [0, 1.72, 0, 0.3, 0x7a4a2a]]; for (const [dx, dy, dz, r, c] of sc) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 26, 18), new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 })); m.scale.y = 0.85; m.position.set(dx, y + dy, z + dz); m.castShadow = true; body.add(m); }
+    const cherry = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), new THREE.MeshPhysicalMaterial({ color: 0xd0101a, roughness: 0.2, clearcoat: 1 })); cherry.position.set(0, y + 2.02, z); body.add(cherry); body.add(rod(new THREE.Vector3(0, y + 2.1, z), new THREE.Vector3(0.05, y + 2.28, z - 0.03), 0.012, new THREE.MeshStandardMaterial({ color: 0x3a6b2a })));
+    for (const [dx, c] of [[-0.3, 0xff8fb8], [0.3, 0x7fd6f2]]) { const sp = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.07, 3, 6), new THREE.MeshStandardMaterial({ color: c })); sp.position.set(dx * 0.6, y + 1.6, z + 0.25); sp.rotation.set(0.4, 0, dx); body.add(sp); }
+  }
   if (st.formula) buildFormulaParts(spec, k);
   if (st.chassis) {
     const cm = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0.6, roughness: 0.4 }); const chrome = M.chrome; const springM = new THREE.MeshStandardMaterial({ color: 0xff5a00, metalness: 0.5, roughness: 0.3 });
@@ -980,15 +1125,17 @@ function buildBusInterior(spec, k) {
   // driver area (left)
   const drvX = xi - 0.45; const eyeY = floorY + 1.55; const eyeZ = zFront - 1.05;
   const dash = new THREE.Mesh(new THREE.BoxGeometry(xi * 2, 0.7, 0.55), M.dash); dash.position.set(0, floorY + 0.55, zFront - 0.3); g.add(dash);
-  const ds = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.65, 0.6), seatM); ds.position.set(drvX, floorY + 0.55, eyeZ - 0.15); g.add(ds); const db = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.75, 0.12), seatM); db.position.set(drvX, floorY + 1.15, eyeZ - 0.45); db.rotation.x = -0.2; g.add(db);
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.3, 1.3), new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.9 })); plat.position.set(drvX, floorY + 0.15, eyeZ + 0.05); g.add(plat);
+  const ds = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.65, 0.6), seatM); ds.position.set(drvX, floorY + 0.55, eyeZ - 0.1); g.add(ds); const db = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.75, 0.12), seatM); db.position.set(drvX, floorY + 1.15, eyeZ - 0.4); db.rotation.x = -0.2; g.add(db);
   const cl = canvasScreen(512, 200); const clm = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshBasicMaterial({ map: cl.tex, toneMapped: false })); clm.position.set(drvX, floorY + 0.93, zFront - 0.56); clm.rotation.set(0.5, Math.PI, 0); g.add(clm);
   const sc = canvasScreen(448, 256); const scm = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.15), new THREE.MeshBasicMaterial({ map: sc.tex, toneMapped: false })); scm.position.set(drvX - 0.55, floorY + 0.95, zFront - 0.56); scm.rotation.set(0.4, Math.PI, 0); g.add(scm);
-  const sw0 = new THREE.Group(); sw0.position.set(drvX, floorY + 1.05, eyeZ + 0.55); sw0.rotation.x = 1.0; g.add(sw0); const steer = new THREE.Group(); sw0.add(steer);
+  const sw0 = new THREE.Group(); sw0.position.set(drvX, floorY + 1.05, eyeZ + 0.44); sw0.rotation.x = 1.0; g.add(sw0); const steer = new THREE.Group(); sw0.add(steer);
   steer.add(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.02, 10, 48), new THREE.MeshStandardMaterial({ color: 0x1b1b1d, roughness: 0.6 }))); for (const a of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.015), M.dash); sp.position.set(Math.cos(a) * 0.11, Math.sin(a) * 0.11, -0.01); sp.rotation.z = a; steer.add(sp); }
   const hubM = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 20), M.dash); hubM.rotation.x = Math.PI / 2; steer.add(hubM);
   const rv = new THREE.Group(); const rvg = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.1), new THREE.MeshBasicMaterial({ color: 0x8899aa })); rvg.rotation.y = Math.PI; rv.add(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.03), M.dash)); rvg.position.z = -0.016; rv.add(rvg); rv.position.set(0.3, roofY - 0.12, zFront - 0.25); rv.rotation.y = -0.2; g.add(rv);
   flattenByMaterial(g, new Set([sw0, clm, scm, rv]));
-  return { group: g, steer, cluster: cl, screen: sc, eye: new THREE.Vector3(drvX, eyeY, eyeZ), mirrorMat: rvg.material, mirrorMesh: rvg, mirrorPos: rv.position.clone(), accent };
+  const drv = { hip: new THREE.Vector3(drvX, floorY + 0.95, eyeZ - 0.05), head: new THREE.Vector3(drvX, eyeY + 0.01, eyeZ + 0.02), sw0, R: 0.232, hz: -0.02, suit: 0x9fc4e8, suit2: 0x1f2a44, shoe: 0x1a1a1a, feet: [new THREE.Vector3(drvX + 0.13, floorY + 0.36, zFront - 0.72), new THREE.Vector3(drvX - 0.11, floorY + 0.36, zFront - 0.7)] };
+  return { group: g, steer, cluster: cl, screen: sc, eye: new THREE.Vector3(drvX, eyeY, eyeZ), mirrorMat: rvg.material, mirrorMesh: rvg, mirrorPos: rv.position.clone(), accent, drv };
 }
 function buildFormulaInterior(spec, k) {
   const { zOf, S, yTop } = k; const I = spec.inter; const M = shared(); const g = new THREE.Group(); const accent = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: I.accent, emissiveIntensity: 0.5 });
@@ -1001,7 +1148,8 @@ function buildFormulaInterior(spec, k) {
   const cl = canvasScreen(512, 200); const clm = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.05), new THREE.MeshBasicMaterial({ map: cl.tex, toneMapped: false })); clm.position.set(0, 0.0, -0.002); clm.rotation.y = Math.PI; steer.add(clm);
   for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 8), new THREE.MeshStandardMaterial({ color: [0xff3030, 0x30ff60, 0x3080ff, 0xffd000, 0xffffff, 0xff8000][i] })); b.rotation.x = Math.PI / 2; b.position.set((i % 3 - 1) * 0.06 + (i < 3 ? 0 : 0), i < 3 ? 0.045 : -0.045, -0.004); steer.add(b); }
   const sc = canvasScreen(64, 64); const dummy = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial()); dummy.visible = false; g.add(dummy);
-  return { group: g, steer, cluster: cl, screen: sc, eye, mirrorMat: dummy.material, mirrorMesh: dummy, mirrorPos: eye.clone(), accent, noMirror: true };
+  const drv = { kind: 'moto', suit: 0x1a1d22, suit2: 0xd40d1f, helmet: 0xf5d90a, hip: new THREE.Vector3(0, 0.3, eye.z + 0.22), head: new THREE.Vector3(0, eye.y, eye.z - 0.03), sw0, R: 0.15, hz: -0.012, feet: [new THREE.Vector3(0.1, 0.32, eye.z + 1.03), new THREE.Vector3(-0.1, 0.32, eye.z + 1.03)], knee: [0.05, 1, 0], elbow: [0.9, -0.5, 0], footPitch: -0.9 };
+  return { group: g, steer, cluster: cl, screen: sc, eye, mirrorMat: dummy.material, mirrorMesh: dummy, mirrorPos: eye.clone(), accent, noMirror: true, drv };
 }
 function roundRectShapeW(w, h, r) { return roundRectShape(w, h, r); }
 

@@ -74,7 +74,7 @@ export const net = {
   drop(id) { if (!this.conns.has(id) && !this.players.has(id)) return; this.conns.delete(id); if (this.players.delete(id)) { this.broadcast({ t: 'leave', id }); this.onMessage && this.onMessage(id, 'leave', {}); this.changed(); } },
   fromClient(id, d, conn) {
     if (!d || typeof d !== 'object') return;
-    if (d.t === 'hello') { const cap = Math.min(MAX, this.room.size || MAX); const busy = this.room.mode === 'race' && this.room.state && this.room.state !== 'lobby'; if (this.players.size >= cap || busy) { try { conn.send({ t: busy ? 'busy' : 'full' }); } catch (_) { } setTimeout(() => conn.close(), 300); return; } this.conns.set(id, conn); const p = { ...(d.p || {}), id }; p.name = String(p.name || '드라이버').slice(0, 12); this.players.set(id, p); const c = conn; if (c) c.send({ t: 'welcome', you: id, players: [...this.players.values()], room: this.room }); this.broadcast({ t: 'join', p }, id); this.changed(); return; }
+    if (d.t === 'hello') { const cap = Math.min(MAX, this.room.size || MAX); const busy = (this.room.mode === 'race' || this.room.mode === 'tag') && this.room.state && this.room.state !== 'lobby'; if (this.players.size >= cap || busy) { try { conn.send({ t: busy ? 'busy' : 'full' }); } catch (_) { } setTimeout(() => conn.close(), 300); return; } this.conns.set(id, conn); const p = { ...(d.p || {}), id }; p.name = String(p.name || '드라이버').slice(0, 12); this.players.set(id, p); const c = conn; if (c) c.send({ t: 'welcome', you: id, players: [...this.players.values()], room: this.room }); this.broadcast({ t: 'join', p }, id); this.changed(); return; }
     if (!this.players.has(id)) return;
     if (d.t === 'info') { Object.assign(this.players.get(id), d.p || {}, { id }); this.broadcast({ t: 'info', p: this.players.get(id) }, id); this.changed(); this.onMessage && this.onMessage(id, 'info', this.players.get(id)); return; }
     if (d.t === 'ping') { const c = this.conns.get(id); if (c) c.send({ t: 'pong', ts: d.ts }); return; }
@@ -102,7 +102,7 @@ export const net = {
   updateMe(p) { if (!this.on) return; Object.assign(this.me, p); if (this.host) { this.players.set(this.id, this.me); this.broadcast({ t: 'info', p: this.me }); this.changed(); } else this.send('info', { p }); },
   pingHost() { if (this.on && !this.host) this.send('ping', { ts: performance.now() }); },
   changed() { this.onPlayers && this.onPlayers([...this.players.values()]); },
-  lost(reason) { const was = this.on; this.leave(true); if (was) this.onClose && this.onClose(reason); },
+  lost(reason) { const was = this.on; this.leave(true); this.status = reason || this.status; if (was) this.onClose && this.onClose(reason); },
   leave(silent) {
     const was = this.on; this.on = false; this.host = false; this.code = '';
     try { if (this.hostConn) this.hostConn.close(); } catch (_) { } for (const c of this.conns.values()) { try { c.close(); } catch (_) { } }

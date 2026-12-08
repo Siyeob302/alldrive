@@ -16,7 +16,7 @@ export const EXTRA2 = [
     style: { hlY: 1.0, tlY: 0.8 }, inter: { accent: 0x7cffd0 },
   },
   {
-    id: 'kart', v3: true, cat: '스포츠', kind: 'kart', badge: 'K', name: '레이서 K1', cls: '레이싱 카트', engine: '125cc 2행정', hp: 30, torque: 22, mass: 165, drive: 'RWD', top: 125, z100: 4.4,
+    id: 'kart', v3: true, cat: '스포츠', kind: 'kart', badge: 'K', name: '레이서 K1', cls: '레이싱 카트', engine: '125cc 2행정', hp: 45, torque: 34, mass: 165, drive: 'RWD', top: 125, z100: 5.5,
     desc: '바닥에 붙어 달리는 체감 속도 최고의 카트, 칼 같은 핸들링',
     gears: [1], final: 5.9, redline: 14000, idle: 2200, grip: 1.42, cgz: -0.05, hcg: 0.22, curve: 'na', maxSteer: 0.55, susp: { sag: 0.025, travel: 0.035 },
     sound: { type: 'i4', cyl: 1, rough: 0.55, formant: 2.3, turbo: 0, pops: 0.5, sc: 0, bike: true },
@@ -25,7 +25,7 @@ export const EXTRA2 = [
     style: { hlY: 0.3, tlY: 0.3 }, inter: { accent: 0xffa040 },
   },
   {
-    id: 'dumptruck', v3: true, cat: '공사', kind: 'truck', badge: 'D', name: '타이탄 25T', cls: '덤프트럭', engine: '12.7L 직렬6 디젤', hp: 440, torque: 2200, mass: 14000, drive: 'RWD', top: 100, z100: 32,
+    id: 'dumptruck', v3: true, cat: '공사', kind: 'truck', badge: 'D', name: '타이탄 25T', cls: '덤프트럭', engine: '12.7L 직렬6 디젤', hp: 440, torque: 2200, mass: 14000, drive: 'RWD', top: 100, z100: 26,
     desc: '6×4 덤프트럭. 경적 버튼으로 적재함을 올리고 내려요',
     gears: [9.5, 6.8, 4.9, 3.6, 2.6, 1.9, 1.4, 1.0], final: 4.1, redline: 2300, idle: 600, grip: 0.92, cgz: -0.5, hcg: 1.5, curve: 'turbo', governor: 100, maxSteer: 0.55, susp: { sag: 0.12, travel: 0.17 },
     sound: { type: 'diesel', cyl: 6, rough: 0.7, formant: 0.45, turbo: 0.55, pops: 0, sc: 0 }, airbrake: true, dump: true,
@@ -169,9 +169,8 @@ function buildDump(spec, opt) {
   for (const s of [1, -1]) { const sw = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.75), glass); sw.position.set(s * 1.255, 2.95, 1.62); sw.rotation.y = s * Math.PI / 2; body.add(sw); }
   const visor = box(2.3, 0.08, 0.35, paint); visor.position.set(0, 3.46, 2.3); visor.rotation.x = 0.2; body.add(visor);
   // grille, bumper, lights
-  const grille = box(1.7, 1.0, 0.05, chrome); grille.position.set(0, 1.62, 4.2); body.add(grille); for (let i = 0; i < 9; i++) { const b = box(0.04, 0.92, 0.06, black); b.position.set(-0.76 + i * 0.19, 1.62, 4.22); body.add(b); }
-  const bump = box(2.5, 0.42, 0.32, steel); bump.position.set(0, 0.95, 4.3); body.add(bump); deform.push(bump);
-  const head = emissive(0xfff4e0, 1.2); for (const s of [1, -1]) { const hl = box(0.36, 0.22, 0.06, head); hl.position.set(s * 0.98, 1.25, 4.26); body.add(hl); lampGroups.push({ g: hl, mats: [head], kind: 'head', c: V(s * 0.98, 1.25, 4.26) }); }
+  const head = emissive(0xfff4e0, 1.2); const { bump } = H.truckFront(body, { front: 4.2, gy: 1.62, gw: 1.7, gh: 1.0, hy: 1.25, hx: 0.98, by: 0.95, bw: 2.5, lampGroups, deform, head, steel, plate: '경기 82 사 2501' });
+  for (const s of [1, -1]) { const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.55, 14, 1, true), chrome); horn.rotation.x = Math.PI / 2; horn.position.set(s * 0.35, 3.62, 1.6); body.add(horn); }
   const amber = emissive(0xffa020, 0.6); for (let i = -2; i <= 2; i++) { const m = box(0.12, 0.06, 0.08, amber); m.position.set(i * 0.3, 3.56, 2.2); body.add(m); }
   // exhaust stack, air intake, tanks, steps, mirrors
   const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.4, 16), chrome); stack.position.set(-1.05, 2.6, 0.75); body.add(stack); const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 16), black); cap.position.set(-1.05, 3.85, 0.75); body.add(cap);
