@@ -99,6 +99,7 @@ export class Vehicle {
   // ---------------------------------------------------------------- loop-the-loop (scripted along a helix)
   loopPoint(L, th, out) { const R = L.R; out.x = L.cx - L.Wsh / 2 + L.Wsh * th / (Math.PI * 2); out.y = L.y0 + R - R * Math.cos(th); out.z = L.cz + R * Math.sin(th); return out; }
   enterLoop(L, s) {
+    if (this.loopAssist) s = Math.max(s, 27); // tutorial: always enough speed to get round
     this.loop = { L, th: 0, s, fall: null, pos: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1] };
     this.pitch = this.roll = this.pitchRate = this.rollRate = 0; this.yaw = 0; this.yawRate = 0; this.vx = 0; this.vz = s; this.events.push({ t: 'loop', on: true });
   }
@@ -177,7 +178,7 @@ export class Vehicle {
     let Teng = this.torqueAt(Math.max(this.rpm, 600), thr);
     if (this.ev && thr === 0) Teng = -this.Tmax * 0.14 * clamp(speed / 10, 0, 1); // regen
     const dmg = this.car.damage; Teng *= thr > 0 ? (1 - clamp(dmg.front * 0.35 + dmg.total * 0.2, 0, 0.6)) : 1;
-    if (sp.governor && this.kmh > sp.governor) thr = 0;
+    if ((sp.governor && this.kmh > sp.governor) || (this.cap && this.kmh > this.cap)) thr = 0; // cap: tutorial speed limit
     this.load = thr;
     let Fdrive = Teng * this.ratio() * 0.88 / this.wr * (this.gear < 0 ? -1 : 1);
     if (this.pedal) { Fdrive = thr * Math.min(this.pedal.P / Math.max(speed, 1), this.pedal.F); this.rpm = thr > 0 ? clamp(speed / (2 * Math.PI * this.wr) * 60 / 2.9, 40, 130) : 0; }

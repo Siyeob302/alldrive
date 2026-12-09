@@ -431,12 +431,12 @@ function buildCircuit(Q) {
 }
 function openRibbon(arr, o0, o1, y, vl) { let d = 0; const S = arr.map((s, k) => { if (k) d += Math.hypot(s.x - arr[k - 1].x, s.z - arr[k - 1].z); return Object.assign({}, s, { d }); }); const g = ribbonOpen(S, o0, o1, y, vl); return g; }
 function ribbonOpen(S, o0, o1, y, vl) { const pos = [], uv = [], idx = []; for (let i = 0; i < S.length; i++) { const s = S[i]; pos.push(s.x + s.nx * o0, s.h + y, s.z + s.nz * o0, s.x + s.nx * o1, s.h + y, s.z + s.nz * o1); uv.push(0, s.d / vl, 1, s.d / vl); if (i) { const q = (i - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } g.computeVertexNormals(); } return g; }
-function hills(G, r, R0, col, snow = false, colors, filter) { // continuous ridged mountain range around the map (smooth shading, grass → rock → snow)
+function hills(G, r, R0, col, snow = false, colors, filter, ampK = 1) { // continuous ridged mountain range around the map (smooth shading, grass → rock → snow)
   const pn = new Perlin(r() * 1000 | 0); const NA = 240, NR = 28, WR = 1050; const pos = new Float32Array((NA + 1) * (NR + 1) * 3), idx = [];
   const amp = (a) => 150 + 230 * (0.5 + 0.5 * pn.fbm(Math.cos(a) * 2.3 + 7, Math.sin(a) * 2.3, 2));
   for (let j = 0; j <= NR; j++) { const t = j / NR; const rr = R0 - 80 + Math.pow(t, 1.15) * WR; const prof = smooth(0, 0.28, t) * (1 - 0.3 * smooth(0.72, 1, t));
     for (let i = 0; i <= NA; i++) { const a = i / NA * Math.PI * 2; const x = Math.cos(a) * rr, z = Math.sin(a) * rr; const m = filter ? (+!!filter(x - 170) + +!!filter(x) + +!!filter(x + 170)) / 3 : 1;
-      const y = -16 + (amp(a) * prof * (0.3 + 0.9 * pn.ridge(x / 560, z / 560, 5)) + 16 * prof * pn.fbm(x / 130, z / 130, 3)) * m; pos.set([x, y, z], (j * (NA + 1) + i) * 3); } }
+      const y = -16 + (amp(a) * prof * (0.3 + 0.9 * pn.ridge(x / 560, z / 560, 5)) + 16 * prof * pn.fbm(x / 130, z / 130, 3)) * m * ampK; pos.set([x, y, z], (j * (NA + 1) + i) * 3); } }
   for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const base = new THREE.Color(col), nrm = g.attributes.normal; const rock = [0.47, 0.45, 0.42]; const rr2 = rng(5);
@@ -979,7 +979,7 @@ function buildLoop(map, G, L) {
 function buildPractice(Q) {
   const map = baseMap('practice'); const G = map.group; const r = rng(4242); map.fogDen = 0.0008; const HALF = 320;
   map.fog = { day: 0xc4d6e8, sunset: 0xe6ab82, night: 0x0a0f1c };
-  const asp = TEX.asphalt(); const am = std({ map: asp.map.clone(), normalMap: asp.normalMap.clone(), roughness: 0.84, color: 0xc4c4c4 }); am.map.repeat.set(140, 140); am.normalMap.repeat.set(140, 140); am.map.needsUpdate = am.normalMap.needsUpdate = true;
+  const asp = TEX.asphalt(); const am = std({ map: asp.map.clone(), normalMap: asp.normalMap.clone(), roughness: 0.84, color: 0xd2d2d2 }); am.map.repeat.set(140, 140); am.normalMap.repeat.set(140, 140); am.map.needsUpdate = am.normalMap.needsUpdate = true;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), am); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; G.add(floor);
   const gt = TEX.grass(); const gm = std({ map: gt.map.clone(), roughness: 1 }); gm.map.repeat.set(220, 220); gm.map.needsUpdate = true; const outer = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), gm); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; outer.receiveShadow = true; G.add(outer);
   // painted grid, drift circles, parking bays
@@ -1034,7 +1034,7 @@ function buildPractice(Q) {
     sx.fillStyle = '#fff'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.font = '900 150px sans-serif'; sx.fillText('튜토리얼', 512, 150); sx.fillStyle = '#9fe3ff'; sx.font = '800 64px sans-serif'; sx.fillText('여기로 오면 시작!', 512, 280);
     const signM = new THREE.MeshBasicMaterial({ map: tex(sc, { wrap: false }), side: THREE.DoubleSide, fog: false, toneMapped: false }); const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.16), signM); sign.position.set(TP.x, 10, TP.z); G.add(sign);
     const arrow = new THREE.Mesh((() => { const sh = new THREE.Shape(); sh.moveTo(-1.1, 1.2); sh.lineTo(1.1, 1.2); sh.lineTo(1.1, 0.2); sh.lineTo(2, 0.2); sh.lineTo(0, -1.6); sh.lineTo(-2, 0.2); sh.lineTo(-1.1, 0.2); sh.closePath(); return new THREE.ShapeGeometry(sh); })(), new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide, fog: false, toneMapped: false })); arrow.position.set(TP.x, 6, TP.z); G.add(arrow);
-    sign.onBeforeRender = () => { const t = performance.now() / 1000; sign.rotation.y = t * 0.6; arrow.rotation.y = t * 0.6; arrow.position.y = 6 + Math.sin(t * 2.4) * 0.5; ring.material.opacity = 0.6 + 0.35 * Math.sin(t * 3); };
+    sign.onBeforeRender = (rd, sc, cam) => { const t = performance.now() / 1000; const ya = Math.atan2(cam.position.x - TP.x, cam.position.z - TP.z); sign.rotation.y = ya; arrow.rotation.y = ya; arrow.position.y = 6 + Math.sin(t * 2.4) * 0.5; ring.material.opacity = 0.6 + 0.35 * Math.sin(t * 3); }; // always faces you, so the text never reads backwards
     map.tutorialFx = { ring, beam, sign, arrow, pad }; }
   // ---- parking lot (주차장): three rows of bays off two aisles, a parallel-parking row, wheel stops and a tall P sign
   { const PK = { x0: 196, x1: 292, z0: 22, z1: 112 }; const bays = []; const BW = 2.8, BD = 5.5;
@@ -1060,7 +1060,13 @@ function buildPractice(Q) {
     bays.forEach((b, i) => { if (Math.abs(i - target) <= 1 || (i >= 4 && i <= 6)) return; if (r() < (b.kind === 'para' ? 0.45 : 0.38)) { taken.add(i); slots.push({ x: b.x, z: b.z, yaw: b.yaw + (r() < 0.25 ? Math.PI : 0) + (r() - 0.5) * 0.06 }); } });
     parked(map, slots, r); map.parking = { bays, taken, target, area: PK };
   }
-  hills(G, r, 1100, 0x5d7a55);
+  hills(G, r, 1150, 0x6f8aa3, true, undefined, undefined, 0.6); hills(G, r, 480, 0x6a9a52, false, undefined, undefined, 0.15); // hazy blue far range + near green rolling hills
+  macroShade(am, 0.7); // break up the endless asphalt
+  { // a belt of trees around the field so the horizon isn't an empty line
+    const leafy = [], pine = []; const n = DENS < 0.5 ? 110 : 240;
+    for (let k = 0; k < n * 2 && leafy.length + pine.length < n; k++) { const a = r() * Math.PI * 2, rr = 338 + Math.pow(r(), 0.7) * 60; const x = Math.cos(a) * rr, z = Math.sin(a) * rr; if (z > 300 && Math.abs(x) < 75) continue;
+      const sc = 1.0 + r() * 0.7; (r() < 0.55 ? leafy : pine).push(mat4(x, -0.1, z, r() * 6, sc, sc * (0.9 + r() * 0.3), sc)); }
+    G.add(instanced(leafyGeo(false), std({ vertexColors: true, roughness: 0.9 }), leafy, false)); G.add(instanced(pineGeo(false), std({ vertexColors: true, roughness: 0.9 }), pine, false)); }
   map.height = (x, z) => { let h = 0; for (const f of feats) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1) h = Math.max(h, f.prof(z - f.z0)); return h; };
   map.surface = () => SURF.asphalt; map.spawn = { x: LOOP.cx - LOOP.Wsh / 2, z: -150, yaw: 0 }; map.heliSpawn = { x: -40, z: -250, yaw: 0 }; map.planeSpawn = { x: -40, z: -275, yaw: 0 };
   map.mini = { kind: 'rects', rects: [[-HALF, -HALF, HALF, HALF], ...feats.map(f => [f.x0, f.z0, f.x1, f.z1]), [LOOP.cx - LOOP.Wsh / 2 - 3.5, LOOP.cz - 220, LOOP.cx - LOOP.Wsh / 2 + 3.5, LOOP.cz], [LOOP.cx - 10, LOOP.cz - 11, LOOP.cx + 10, LOOP.cz + 11], [LOOP.cx + LOOP.Wsh / 2 - 3.5, LOOP.cz, LOOP.cx + LOOP.Wsh / 2 + 3.5, LOOP.cz + 70]] };

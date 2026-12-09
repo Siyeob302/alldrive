@@ -42,9 +42,9 @@ if (!ALL.find(c => c.id === S.carId) || !owns(S.carId)) S.carId = 'sedan'; const
 let GCTX = 'single', shopId = null; const viewSpec = () => ALL.find(c => c.id === (shopId || S.carId));
 const save = () => { try { localStorage.setItem('alldrive.v1', JSON.stringify(S)); } catch (_) { } };
 const QUAL = {
-  low: { shadow: 0, bloom: false, density: 0.35, aniso: 2, mirror: false, far: 1100, maxDpr: 1.25 },
-  medium: { shadow: 1024, bloom: false, density: 0.6, aniso: 4, mirror: false, far: 1600, maxDpr: 2 },
-  high: { shadow: 2048, bloom: true, density: 1, aniso: 8, mirror: true, far: 2400, maxDpr: 2 },
+  low: { shadow: 0, bloom: false, density: 0.35, aniso: 4, mirror: false, far: 1100, maxDpr: 1.5 },
+  medium: { shadow: 2048, bloom: false, density: 0.6, aniso: 8, mirror: false, far: 1800, maxDpr: 2 },
+  high: { shadow: 2048, bloom: true, density: 1, aniso: 16, mirror: true, far: 2400, maxDpr: 2.5 },
   ultra: { shadow: 4096, bloom: true, density: 1.35, aniso: 16, mirror: true, far: 3200, maxDpr: 3 },
 };
 const Q = () => QUAL[S.quality] || QUAL.medium;
@@ -59,18 +59,18 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 let composer = null, renderPass = null, bloom = null;
 function setupPost() {
   if (!Q().bloom) { composer = null; return; }
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: S.quality === 'ultra' ? 4 : 0 });
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: S.quality === 'ultra' || S.quality === 'high' ? 4 : 0 }); // MSAA: smooth edges with bloom on
   composer = new EffectComposer(renderer, rt); renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.9); composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(new OutputPass()); resize();
 }
-let dynScale = 1, fAvg = 16.7, dynT = 0, dynCool = 3; let dynLock = false, dynUpAt = -1e9;
-function pixelRatio() { const base = Math.min(window.devicePixelRatio || 1, Q().maxDpr) * parseFloat(S.res); return Math.max(Math.min(base, 0.7), base * dynScale); }
+let dynScale = 1, fAvg = 16.7, dynT = 0, dynCool = 3; let dynHold = 0, dynUpAt = -1e9;
+function pixelRatio() { const base = Math.min(window.devicePixelRatio || 1, Q().maxDpr) * parseFloat(S.res); return Math.max(Math.min(base, 1), base * dynScale); }
 function autoRes(dt) { // keeps the frame rate up on slower phones
   if (document.hidden) return; fAvg += (dt * 1000 - fAvg) * 0.06; dynCool -= dt; if (dynCool > 0) return;
   // each resize reallocates the frame buffers (a visible hitch), so step down quickly but step back up only with clear headroom,
   // and stop stepping up once the scale has bounced (up, then straight back down) - that see-saw was a regular stutter on mid-range phones
-  if (fAvg > 25 && dynScale > 0.55) { if (performance.now() - dynUpAt < 30000) dynLock = true; dynScale = Math.max(0.55, dynScale * 0.85); dynCool = 2.5; dynT = 0; resize(); }
-  else if (fAvg < 15.5 && dynScale < 1 && !dynLock) { dynT += dt; if (dynT > 10) { dynScale = Math.min(1, dynScale * 1.1); dynUpAt = performance.now(); dynCool = 6; dynT = 0; resize(); } }
+  if (fAvg > 29 && dynScale > 0.85) { if (performance.now() - dynUpAt < 30000) dynHold = performance.now() + 45000; dynScale = Math.max(0.85, dynScale * 0.92); dynCool = 2.5; dynT = 0; resize(); }
+  else if (fAvg < 15.5 && dynScale < 1 && performance.now() > dynHold) { dynT += dt; if (dynT > 8) { dynScale = Math.min(1, dynScale * 1.1); dynUpAt = performance.now(); dynCool = 6; dynT = 0; resize(); } }
   else dynT = 0;
 }
 function resize() {
@@ -209,9 +209,9 @@ const CLOUD_TOD = { day: { cover: 0.56, op: 0.95, lit: [1.3, 1.3, 1.32], shade: 
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; W.scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x5a4b3a, 0.6); W.scene.add(hemi);
 const TOD = {
-  day: { elev: 48, az: 140, sun: 0xfff2e0, sI: 3.2, hs: 0xbfd8ff, hg: 0x6b5d4a, hI: 0.55, turb: 2.0, ray: 1.2, mie: 0.003, g: 0.82, exp: 0.7 },
-  sunset: { elev: 5, az: 250, sun: 0xffa86a, sI: 2.4, hs: 0xffc0a0, hg: 0x3a2c2a, hI: 0.4, turb: 9, ray: 2.8, mie: 0.009, g: 0.9, exp: 0.62 },
-  night: { elev: 35, az: 60, sun: 0x9fb4ff, sI: 0.3, hs: 0x31406a, hg: 0x0a0a10, hI: 0.14, exp: 0.88 },
+  day: { elev: 48, az: 140, sun: 0xfff2e0, sI: 3.2, hs: 0xbfd8ff, hg: 0x6b5d4a, hI: 0.75, turb: 2.0, ray: 1.2, mie: 0.003, g: 0.82, exp: 0.86 },
+  sunset: { elev: 5, az: 250, sun: 0xffa86a, sI: 2.4, hs: 0xffc0a0, hg: 0x3a2c2a, hI: 0.5, turb: 9, ray: 2.8, mie: 0.009, g: 0.9, exp: 0.74 },
+  night: { elev: 35, az: 60, sun: 0x9fb4ff, sI: 0.3, hs: 0x31406a, hg: 0x0a0a10, hI: 0.2, exp: 1.0 },
 };
 const sunDir = new THREE.Vector3(); const ENVS = new Map();
 function applyTOD() {
@@ -358,7 +358,7 @@ function applyQuality() {
   W.cam.far = q.far; W.cam.updateProjectionMatrix(); for (const L of headL) L.castShadow = S.quality === 'ultra';
   if (shadowFlip) for (const sc of [W.scene, garage.scene]) sc.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   setAniso(Math.min(q.aniso, renderer.capabilities.getMaxAnisotropy()));
-  if (!!composer !== q.bloom || (composer && composer.renderTarget1.samples !== (S.quality === 'ultra' ? 4 : 0))) setupPost(); resize();
+  if (!!composer !== q.bloom || (composer && composer.renderTarget1.samples !== (S.quality === 'ultra' || S.quality === 'high' ? 4 : 0))) setupPost(); resize();
 }
 
 // ------------------------------------------------------------------ input
