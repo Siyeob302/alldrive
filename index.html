@@ -374,6 +374,15 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #minis svg{width:22px;height:22px}
 #toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-family:'Black Han Sans';font-size:clamp(26px,5vw,48px);text-shadow:0 4px 24px rgba(0,0,0,.6);opacity:0;transition:opacity .3s}
 #toast.show{opacity:1}
+#tutAsk{position:absolute;left:50%;top:calc(70px + var(--safeT));transform:translateX(-50%);padding:12px 16px;display:flex;flex-direction:column;gap:5px;align-items:center;text-align:center;pointer-events:auto;width:max-content;max-width:min(440px,calc(100vw - 32px));z-index:7;animation:tutIn .3s ease-out}
+#tutAsk b{font-size:18px}#tutAsk span{font-size:13px;color:var(--mute);word-break:keep-all}#tutAsk div{display:flex;gap:8px;margin-top:6px}#tutAsk button{min-height:42px;padding:0 18px;border-radius:12px;font-weight:800;font-size:15px}#tutNo{background:rgba(255,255,255,.12);color:#fff}
+#tutSub{position:absolute;left:50%;bottom:calc(14px + var(--safeB));transform:translateX(-50%);width:min(560px,calc(100vw - 2 * clamp(176px,33vh,204px) - var(--safeL) - var(--safeR)));min-width:250px;background:rgba(6,8,12,.72);border:1px solid rgba(64,200,255,.35);border-radius:14px;padding:7px 14px 9px;pointer-events:auto;z-index:6;animation:tutIn .3s ease-out}
+.ts-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:#7fd8ff}.ts-h b{font-weight:800;letter-spacing:.02em}#tutQuit{font-size:12px;color:#d6dde6;background:rgba(255,255,255,.12);border-radius:8px;padding:4px 9px;min-height:26px}
+#tutText{margin:4px 0 7px;font-size:clamp(14px,2.3vw,17px);line-height:1.45;font-weight:700;color:#fff;text-shadow:0 1px 3px #000;word-break:keep-all;text-align:center}#tutText em{font-style:normal;color:#ffd23f}#tutText b{color:#7fd8ff;font-weight:800}#tutText small{font-size:.78em;color:#aab4c0;font-weight:600}
+#tutSub.ok #tutText{color:#3ddc84}.ts-bar{height:5px;background:rgba(255,255,255,.14);border-radius:3px;overflow:hidden}.ts-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#40c8ff,#3ddc84);transition:width .2s}
+#tutFade{position:absolute;inset:0;background:#05070a;opacity:0;pointer-events:none;transition:opacity .25s;z-index:5}#tutFade.on{opacity:1}
+@keyframes tutIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (orientation:portrait){#tutSub{bottom:calc(190px + var(--safeB));width:calc(100vw - 24px)}}
 #fps{position:absolute;left:50%;bottom:calc(6px + var(--safeB));transform:translateX(-50%);font-size:12px;color:var(--mute)}
 #gearR{position:absolute;right:calc(18px + var(--safeR));bottom:calc(196px + var(--safeB));font-size:12px;color:var(--mute)}
 </style>
@@ -406,6 +415,9 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
     <div class="pedal" id="gas"><svg viewBox="0 0 90 160"><defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a6f78"/><stop offset="1" stop-color="#25282e"/></linearGradient></defs><rect x="6" y="6" width="78" height="148" rx="20" fill="url(#pg)" stroke="rgba(255,255,255,.28)" stroke-width="2"/><g fill="#15171b"><rect x="22" y="20" width="9" height="104" rx="4"/><rect x="40" y="20" width="9" height="104" rx="4"/><rect x="58" y="20" width="9" height="104" rx="4"/></g><rect x="6" y="6" width="78" height="10" rx="5" fill="#ff3b2f" opacity=".85"/></svg><span id="gasLbl">엑셀</span></div>
   </div>
   <div id="toast"></div><div id="fps" class="num"></div>
+  <div id="tutAsk" class="glass hidden" role="dialog" aria-label="튜토리얼"><b>📘 튜토리얼</b><span>처음 하는 법부터 여러 기술까지 알려줘요 · 안 해도 돼요</span><div><button class="primary" id="tutGo">시작하기</button><button id="tutNo">안 할래요</button></div></div>
+  <div id="tutSub" class="hidden" aria-live="polite"><div class="ts-h"><b id="tutStep">기본 1/5</b><button id="tutQuit">그만하기 ✕</button></div><p id="tutText"></p><div class="ts-bar"><i id="tutBar"></i></div></div>
+  <div id="tutFade"></div>
   <div id="netChip" class="glass num hidden"></div>
   <div id="raceHud" class="hidden"><div class="rpos glass"><b id="rPos">1</b><span class="num" id="rOf">/2</span><div><i id="rLap">랩 1/3</i><i class="num" id="rTime">0:00.0</i></div></div><ol id="rList" class="glass"></ol></div>
   <canvas id="rMap" class="glass hidden" width="240" height="240"></canvas>
@@ -541,7 +553,7 @@ button{min-width:0}
   const booted = () => { const b = document.getElementById('boot'); return !b || b.style.opacity === '0'; };
   const fix = async () => {
     const ms = document.querySelector('script[type=module]'); const base = new URL('.', ms.src);
-    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'net.js', 'engine-worklet.js'];
+    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'vehicles5.js', 'net.js', 'tutorial.js', 'engine-worklet.js'];
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { }
     try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { }
     await Promise.all([location.href, ...files.map(f => new URL(f, base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));

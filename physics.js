@@ -63,7 +63,7 @@ export class Vehicle {
     this.thr = 0; this.brk = 0; this.steer = 0; this.steerAngle = 0; this.hb = 0;
     this.speed = 0; this.vLong = 0; this.vLat = 0; this.axLong = 0; this.ayLat = 0; this.skid = 0; this.spinAmt = 0; this.airborne = false; this.boost = 0;
     this.events = []; this.scrape = 0; this.offroad = 0; this.surfType = 'asphalt'; this.onRoad = true;
-    for (const w of this.wheels) { w.susp = 0; w.sPrev = 0; w.Fz = this.m * G / 4; w.grounded = true; w.slip = 0; w.spin = 0; }
+    for (const w of this.wheels) { w.susp = 0; w.sPrev = null; w.Fz = this.m * G / 4; w.grounded = true; w.slip = 0; w.spin = 0; }
   }
   get kmh() { return Math.abs(this.vLong) * 3.6; }
 
@@ -197,8 +197,12 @@ export class Vehicle {
       hg.push(g); w.gy = g; w.wx = px; w.wz = pz;
       const attach = this.y + w.z * this.pitch + w.x * this.roll; const s = attach - (g + this.wr);
       let F = 0;
-      const sg = this.sag, tv = this.travel; if (s < sg + tv) { F = this.k * (sg - s) - this.cDamp * (s - w.sPrev) / h; if (s < -tv * 0.85) F += this.k * 9 * (-tv * 0.85 - s) - this.cDamp * 3 * (s - w.sPrev) / h; F = Math.max(0, F); }
-      w.sPrev = s; w.susp = s; w.Fz = F; w.grounded = F > 0; if (F > 0) grounded++;
+      // damper with a blow-off limit (a curb hit at speed is a near-infinite shaft speed), spring up to the bump stop;
+      // anything deeper is taken out below as a dead (zero-bounce) stop instead of a spring that throws the car into the air
+      const sg = this.sag, tv = this.travel, lim = -tv * 0.85; const ds = w.sPrev === null ? 0 : clamp((s - w.sPrev) / h, -2.5, 2.5);
+      if (s < sg + tv) { F = this.k * (sg - Math.max(s, lim)) - this.cDamp * ds; F = Math.max(0, F); }
+      w.pen = s < lim ? lim - s : 0;
+      w.sPrev = s; w.susp = s; w.Fz = F; w.grounded = F > 0 || w.pen > 0; if (w.grounded) grounded++;
       sumF += F; tP += F * w.z; tR += F * w.x;
     }
     this.airborne = grounded === 0;
@@ -258,8 +262,19 @@ export class Vehicle {
     this.pitchRate += (tP / this.Ip) * h; this.pitchRate *= 1 - h * 1.5; this.pitch += this.pitchRate * h;
     this.rollRate += (tR / this.Ir - this.roll * 40) * h; this.rollRate *= 1 - h * 2; this.roll += this.rollRate * h;
     // body lean limits act as soft stops: no bounce-back energy (it used to launch tall trucks in hard turns)
-    if (Math.abs(this.pitch) > 0.35) { this.pitch = Math.sign(this.pitch) * 0.35; if (this.pitchRate * this.pitch > 0) this.pitchRate = 0; }
-    if (Math.abs(this.roll) > 0.3) { this.roll = Math.sign(this.roll) * 0.3; if (this.rollRate * this.roll > 0) this.rollRate = 0; }
+    // dead stop: lift the body out of the ground by exactly the overlap and drop the speed going into it (no rebound)
+    if (W[0].pen || W[1].pen || W[2].pen || W[3].pen) {
+      const cF = Math.max(W[0].pen, W[1].pen), cB = Math.max(W[2].pen, W[3].pen), zF = W[0].z, zB = W[2].z; const dp = (cF - cB) / ((zF - zB) || 1), dy = cF - zF * dp;
+      let cl = 0, cr = 0; for (const w of W) { const rest = w.pen - (dy + w.z * dp); if (rest > 0) { if (w.x > 0) cl = Math.max(cl, rest); else cr = Math.max(cr, rest); } }
+      const xl = W[0].x, xr = W[1].x; const dr = (cl - cr) / ((xl - xr) || 1), dy2 = cl - xl * dr;
+      this.y += dy + Math.max(0, dy2); this.pitch += dp; this.roll += dr;
+      if (this.vy < 0) this.vy = 0; if (dp * this.pitchRate < 0) this.pitchRate = 0; if (dr * this.rollRate < 0) this.rollRate = 0;
+    }
+    // limits are measured from the slope under the wheels (on a steep hill the body tilts with the ground)
+    const gp = grounded ? clamp(((hg[0] + hg[1]) - (hg[2] + hg[3])) / 2 / this.wb, -0.75, 0.75) : 0, gr = grounded ? clamp(((hg[0] + hg[2]) - (hg[1] + hg[3])) / 2 / (this.d.track || 1.6), -0.6, 0.6) : 0;
+    const pLo = grounded ? gp - 0.35 : -1, pHi = grounded ? gp + 0.35 : 1, rLo = grounded ? gr - 0.3 : -0.8, rHi = grounded ? gr + 0.3 : 0.8;
+    if (this.pitch > pHi || this.pitch < pLo) { const lim = this.pitch > pHi ? pHi : pLo; const dir = Math.sign(this.pitch - lim); this.pitch = lim; if (this.pitchRate * dir > 0) this.pitchRate = 0; }
+    if (this.roll > rHi || this.roll < rLo) { const lim = this.roll > rHi ? rHi : rLo; const dir = Math.sign(this.roll - lim); this.roll = lim; if (this.rollRate * dir > 0) this.rollRate = 0; }
     // planar integrate
     this.vx += fxW / m * h; this.vz += fzW / m * h; this.yawRate += tq / this.Iyaw * h;
     if (this.airborne) this.yawRate *= 1 - h * 0.5;
@@ -340,8 +355,9 @@ export class Vehicle {
     const tx = -nz, tz = nx; const vt = vpx * tx + vpz * tz; const rt = rz * tx - rx * tz;
     const jt = clamp(-vt / (1 / m + rt * rt / I), -0.35 * j, 0.35 * j); this.vx += jt * tx / m; this.vz += jt * tz / m; this.yawRate += jt * rt / I;
     const imp = -vn; if (Math.abs(vt) > 3) this.scrape = Math.min(1, this.scrape + 0.2);
+    this.yawRate = clamp(this.yawRate, -6, 6);
     if (imp > 1.2) {
-      this.vy += Math.min(2.5, imp * 0.03);
+      const up = Math.min(0.9, imp * 0.02); if (this.vy < up) this.vy = Math.min(up, this.vy + up);
       const lx = rx * Lx + rz * Lz, lz = rx * Fx + rz * Fz; const dlx = -(nx * Lx + nz * Lz), dlz = -(nx * Fx + nz * Fz);
       this.events.push({ t: 'impact', v: imp, kind, x: ct.px, z: ct.pz, lx, lz, dlx, dlz, nx, nz, tang: Math.abs(vt), col });
     }
@@ -372,31 +388,40 @@ export class Heli {
     this.joyX = lerp(this.joyX, inp.joyX || 0, 1 - Math.exp(-dt * 6)); this.joyY = lerp(this.joyY, inp.joyY || 0, 1 - Math.exp(-dt * 6));
     this.rotor = Math.min(1, this.rotor + dt * 0.32); const R = this.rotor;
     const g = this.ground(map, this.x, this.z); this.alt = this.y - g;
-    const vyT = inp.up ? 6.5 : inp.down ? -5 : 0; const ge = 1 + 0.12 * Math.exp(-this.alt / 3);
-    const pT = this.joyY * 0.3 * R, rT = this.joyX * 0.32 * R; this.pitch = lerp(this.pitch, this.onGround ? 0 : pT, k); this.roll = lerp(this.roll, this.onGround ? 0 : rT, k);
+    const hk = this.spec.heliK || {}; const vyT = inp.up ? (hk.climb || 6.5) : inp.down ? -(hk.sink || 5) : 0; const ge = 1 + 0.12 * Math.exp(-this.alt / 3);
+    const pT = this.joyY * (hk.tilt || 0.3) * R, rT = this.joyX * (hk.tilt || 0.3) * 1.07 * R; this.pitch = lerp(this.pitch, this.onGround ? 0 : pT, k); this.roll = lerp(this.roll, this.onGround ? 0 : rT, k);
     const tilt = Math.max(0.5, Math.cos(this.pitch) * Math.cos(this.roll));
     let lift = (G + (vyT - this.vy) * 2.2) / tilt * ge; lift = clamp(lift, 0, G * 2.4) * smoothR(R);
     if (this.onGround && !inp.up) lift = Math.min(lift, G * 0.9);
     this.thr = clamp(lift / (G * 2.4), 0, 1);
-    this.yawRate = lerp(this.yawRate, -this.joyX * 0.95 * R * (this.onGround ? 0.4 : 1), 1 - Math.exp(-dt * 2.5)); this.yaw += this.yawRate * dt;
+    this.yawRate = lerp(this.yawRate, -this.joyX * (hk.yaw || 0.95) * R * (this.onGround ? 0.4 : 1), 1 - Math.exp(-dt * 2.5)); this.yaw += this.yawRate * dt;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const fwdA = lift * Math.sin(this.pitch) * 1.4, sideA = lift * Math.sin(this.roll) * 0.4;
     let ax = sy * fwdA - cy * sideA, az = cy * fwdA + sy * sideA;
     const sp = Math.hypot(this.vx, this.vz); const drag = 0.0007 * sp + 0.03; ax -= this.vx * drag; az -= this.vz * drag;
     let ay = lift * tilt / ge * ge - G - this.vy * 0.15;
     this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
     if (this.onGround) { this.vx *= Math.exp(-dt * 4); this.vz *= Math.exp(-dt * 4); }
-    this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
-    const g2 = this.ground(map, this.x, this.z);
-    if (this.y <= g2) { if (this.vy < -5) this.events.push({ t: 'impact', v: -this.vy, kind: 'metal', x: this.x, z: this.z, lx: 0, lz: 0, dlx: 0, dlz: 0, ly: 0.1, dly: 1, nx: 0, nz: 0 }); this.y = g2; this.vy = Math.max(0, this.vy); this.onGround = true; } else if (this.y > g2 + 0.05) this.onGround = false;
-    // obstacles
+    // move in short steps so a fast helicopter or a tiny drone can't skip through a wall in one frame
+    const rc = (this.spec.heliK && this.spec.heliK.coll) || 1.5; const nst = Math.min(16, Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / (rc * 0.45))));
+    for (let st = 0; st < nst; st++) {
+      const px = this.x, pz = this.z; this.x += this.vx * dt / nst; this.z += this.vz * dt / nst; this.y += this.vy * dt / nst;
+      this.obstacles(map, rc, px, pz, sy, cy); // walls before roofs: flying into a wall must not lift you onto its roof
+      const g2 = this.ground(map, this.x, this.z);
+      if (this.y <= g2) { if (this.vy < -5) this.events.push({ t: 'impact', v: -this.vy, kind: 'metal', x: this.x, z: this.z, lx: 0, lz: 0, dlx: 0, dlz: 0, ly: 0.1, dly: 1, nx: 0, nz: 0 }); this.y = g2; this.vy = Math.max(0, this.vy); this.onGround = true; } else if (this.y > g2 + 0.05) this.onGround = false;
+    }
+    this.speed = Math.hypot(this.vx, this.vz); this.kmh = this.speed * 3.6; this.vLong = this.vx * sy + this.vz * cy; this.rpm = this.rotor * 100; this.airborne = !this.onGround;
+  }
+  obstacles(map, r, px, pz, sy, cy) {
     for (const c of map.colliders.query(this.x, this.z, 3, this._q2 || (this._q2 = []))) {
-      const h = c.h ?? HDEF[c.kind] ?? 2; if (this.y > h - 0.3) continue; const r = 1.5; let nx = 0, nz = 0, dep = 0;
+      const h = c.h ?? HDEF[c.kind] ?? 2; if (this.y > h - 0.3) continue; let nx = 0, nz = 0, dep = 0;
       if (c.t === 'c') { const dx = this.x - c.x, dz = this.z - c.z; const d = Math.hypot(dx, dz); if (d < r + c.r && d > 1e-4) { nx = dx / d; nz = dz / d; dep = r + c.r - d; } }
-      else if (c.t === 'b') { const dx = this.x - c.x, dz = this.z - c.z; const u = dx * c.c + dz * c.s, v = -dx * c.s + dz * c.c; const qu = clamp(u, -c.hx, c.hx), qv = clamp(v, -c.hz, c.hz); const eu = u - qu, ev = v - qv; const d = Math.hypot(eu, ev); if (d < r && d > 1e-4) { const nu = eu / d, nv = ev / d; nx = nu * c.c - nv * c.s; nz = nu * c.s + nv * c.c; dep = r - d; } }
+      else if (c.t === 'b') { const dx = this.x - c.x, dz = this.z - c.z; const u = dx * c.c + dz * c.s, v = -dx * c.s + dz * c.c; const qu = clamp(u, -c.hx, c.hx), qv = clamp(v, -c.hz, c.hz); const eu = u - qu, ev = v - qv; const d = Math.hypot(eu, ev); if (d < r && d > 1e-4) { const nu = eu / d, nv = ev / d; nx = nu * c.c - nv * c.s; nz = nu * c.s + nv * c.c; dep = r - d; }
+        else if (d <= 1e-4) { // centre already inside the walls: leave by the side it came in from
+          const pdx = px - c.x, pdz = pz - c.z; const pu = pdx * c.c + pdz * c.s, pv = -pdx * c.s + pdz * c.c; const alongU = (Math.abs(pu) - c.hx) > (Math.abs(pv) - c.hz);
+          const su = Math.sign(alongU ? pu : pv) || 1; const nu = alongU ? su : 0, nv = alongU ? 0 : su; nx = nu * c.c - nv * c.s; nz = nu * c.s + nv * c.c; dep = (alongU ? c.hx - Math.abs(u) : c.hz - Math.abs(v)) + r; } }
       else { const dx = c.bx - c.ax, dz = c.bz - c.az; const L2 = dx * dx + dz * dz || 1; const t = clamp(((this.x - c.ax) * dx + (this.z - c.az) * dz) / L2, 0, 1); const ex = this.x - (c.ax + dx * t), ez = this.z - (c.az + dz * t); const d = Math.hypot(ex, ez); if (d < r + c.r && d > 1e-4) { nx = ex / d; nz = ez / d; dep = r + c.r - d; } }
       if (dep > 0) { this.x += nx * dep; this.z += nz * dep; const vn = this.vx * nx + this.vz * nz; if (vn < 0) { this.vx -= vn * nx * 1.3; this.vz -= vn * nz * 1.3; if (-vn > 2) { const lx = -nx * cy + nz * sy, lz = -nx * sy - nz * cy; this.events.push({ t: 'impact', v: -vn, kind: c.kind || 'wall', x: this.x - nx * r, z: this.z - nz * r, lx: lx * 1.0, lz: lz * 2.0, dlx: nx * cy - nz * sy, dlz: nx * sy + nz * cy, nx, nz }); } } }
     }
-    this.speed = Math.hypot(this.vx, this.vz); this.kmh = this.speed * 3.6; this.vLong = this.vx * sy + this.vz * cy; this.rpm = this.rotor * 100; this.airborne = !this.onGround;
   }
 }
 function smoothR(r) { return clamp((r - 0.55) / 0.4, 0, 1); }
@@ -442,9 +467,9 @@ export class Plane {
       const lift = qd * S * CL, drag = qd * S * (0.031 + 0.045 * CL * CL + (this.stall ? 0.12 : 0)), side = -qd * S * 0.55 * beta;
       for (let k = 0; k < 3; k++) F[k] += L[k] / Ll * lift - vh[k] * drag + lft[k] * side;
     }
-    const T = this.throttle * (sp.thrust || 3300) * (1 - clamp(V / 95, 0, 1) * 0.55) * (this.crashed > 0 ? 0 : 1); for (let k = 0; k < 3; k++) F[k] += f[k] * T;
+    const T = this.throttle * (sp.thrust || 3300) * (1 - clamp(V / (sp.vmax || 95), 0, 1) * 0.55) * (this.crashed > 0 ? 0 : 1); for (let k = 0; k < 3; k++) F[k] += f[k] * T;
     // body rates: x = pitch down, y = yaw left, z = roll right
-    const auth = clamp(V / 28, 0.12, 1); const bank = this.rollAngle();
+    const auth = clamp(V / (sp.vauth || 28), 0.12, 1) * (sp.agility || 1); const bank = this.rollAngle();
     const tw = [this.joyY * 1.05 * auth + (this.onGround ? 0 : clamp(alpha - 0.05, -0.4, 0.4) * 2.2 * auth) + (this.stall ? 0.5 : 0), (this.onGround ? 0 : beta * 3.0 * auth), clamp((this.joyX * 1.0 - bank) * 2.6, -1.6, 1.6) * auth];
     if (!this.onGround) tw[0] -= (1 - Math.cos(bank)) * 0.9 * auth;
     for (let k = 0; k < 3; k++) this.w[k] = lerp(this.w[k], tw[k], 1 - Math.exp(-h * 5));
@@ -455,7 +480,7 @@ export class Plane {
     if (this.onGround) { // wheels: no sideways slide, rolling friction, brakes, nose can't dig in
       const fh = Math.hypot(f[0], f[2]) || 1; const fx = f[0] / fh, fz = f[2] / fh; let vl = this.vx * fx + this.vz * fz;
       const dec = (0.025 * G + this.brk * 5.5 + (map.surface(this.x, this.z).roll || 0) * 4) * h; vl = Math.sign(vl) * Math.max(0, Math.abs(vl) - dec); this.vx = fx * vl; this.vz = fz * vl;
-      for (const wh of this.wheels) wh.rot += vl / 0.3 * h;
+      for (const wh of this.wheels) wh.rot += vl / (sp.wheelR || 0.3) * h;
       const p = -Math.asin(clamp(f[1], -1, 1)); if (p > 0.02) this.q = qnorm(qmul(this.q, qaxis(1, 0, 0, -(p - 0.02)))); if (p < -0.26) this.q = qnorm(qmul(this.q, qaxis(1, 0, 0, -(p + 0.26))));
       const r = this.rollAngle(); if (Math.abs(r) > 0.001) this.q = qnorm(qmul(this.q, qaxis(0, 0, 1, -r * 0.5)));
     }
@@ -467,8 +492,8 @@ export class Plane {
       if (hard && !this.onGround) { this.crashed = 2.2; this.vx *= 0.25; this.vz *= 0.25; this.events.push({ t: 'planecrash' }); }
       this.y = g2; this.vy = Math.max(0, this.vy); this.onGround = true;
     } else if (this.y > g2 + 0.08) this.onGround = false;
-    for (const c of map.colliders.query(this.x, this.z, 6, this._q2 || (this._q2 = []))) {
-      const ch = c.h ?? 6; if (this.y > ch - 0.2) continue; const r = this.onGround ? 3 : 4.5; let nx = 0, nz = 0, dep = 0;
+    for (const c of map.colliders.query(this.x, this.z, 6 * (sp.collK || 1), this._q2 || (this._q2 = []))) {
+      const ch = c.h ?? 6; if (this.y > ch - 0.2) continue; const r = (this.onGround ? 3 : 4.5) * (sp.collK || 1); let nx = 0, nz = 0, dep = 0;
       if (c.t === 'c') { const dx = this.x - c.x, dz = this.z - c.z; const d = Math.hypot(dx, dz); if (d < r + c.r && d > 1e-4) { nx = dx / d; nz = dz / d; dep = r + c.r - d; } }
       else if (c.t === 'b') { const dx = this.x - c.x, dz = this.z - c.z; const uu = dx * c.c + dz * c.s, vv = -dx * c.s + dz * c.c; const qu = clamp(uu, -c.hx, c.hx), qv = clamp(vv, -c.hz, c.hz); const eu = uu - qu, ev = vv - qv; const d = Math.hypot(eu, ev); if (d < r && d > 1e-4) { const nu = eu / d, nv = ev / d; nx = nu * c.c - nv * c.s; nz = nu * c.s + nv * c.c; dep = r - d; } }
       else { const dx = c.bx - c.ax, dz = c.bz - c.az; const L2 = dx * dx + dz * dz || 1; const t = clamp(((this.x - c.ax) * dx + (this.z - c.az) * dz) / L2, 0, 1); const ex = this.x - (c.ax + dx * t), ez = this.z - (c.az + dz * t); const d = Math.hypot(ex, ez); if (d < r + c.r && d > 1e-4) { nx = ex / d; nz = ez / d; dep = r + c.r - d; } }
@@ -502,19 +527,19 @@ export class Boat {
     const vLong = this.vx * Fx + this.vz * Fz, vLat = this.vx * Lx + this.vz * Lz; this.vLong = vLong; this.vLat = vLat;
     const vt = sp.top / 3.6, T = sp.thrust || 9000; const jet = !!sp.jet;
     // planing: hull lifts out of the water above ~7 m/s, which cuts drag
-    this.plane = lerp(this.plane, clamp((Math.abs(vLong) - 5) / 7, 0, 1), clamp(h * 1.5, 0, 1));
-    const cD = T / (vt * vt); const hump = Math.exp(-(((Math.abs(vLong) - 6) / 3) ** 2)) * 0.35 * T;
-    let fL = this.thr * T * (this.thr < 0 ? 0.6 : 1) - Math.sign(vLong) * (cD * vLong * vLong + hump * (1 - this.plane) + m * 0.03 * Math.abs(vLong));
+    this.plane = sp.ship ? 0 : lerp(this.plane, clamp((Math.abs(vLong) - 5) / 7, 0, 1), clamp(h * 1.5, 0, 1));
+    const cD = T / (vt * vt); const hump = sp.ship ? 0 : Math.exp(-(((Math.abs(vLong) - 6) / 3) ** 2)) * 0.35 * T;
+    let fL = this.thr * T * (this.thr < 0 ? 0.6 : 1) - Math.sign(vLong) * (cD * vLong * vLong + hump * (1 - this.plane) + m * (sp.ship ? 0.004 : 0.03) * Math.abs(vLong));
     if (this.jump > 0) fL = this.thr * T * 0.2 - Math.sign(vLong) * cD * vLong * vLong * 0.3;
     const keel = (jet ? 3.2 : 4.5) * (1 - this.plane * (jet ? 0.55 : 0.35)) * (this.jump > 0 ? 0.05 : 1); const fT = -vLat * m * keel;
     this.vx += (Fx * fL + Lx * fT) / m * h; this.vz += (Fz * fL + Lz * fT) / m * h;
     // steering: outboard / jet nozzle needs flow (speed) or thrust
     const auth = clamp(Math.abs(vLong) / 6, 0, 1) * (jet ? 1.25 : 0.95) + Math.abs(this.thr) * (jet ? 0.6 : 0.35);
-    const yawT = this.steerAngle * auth * (vLong < -0.3 ? -1 : 1) * (this.jump > 0 ? 0.2 : 1); this.yawRate = lerp(this.yawRate, yawT * (jet ? 2.4 : 1.9), clamp(h * 2.2, 0, 1));
+    const yawT = this.steerAngle * auth * (vLong < -0.3 ? -1 : 1) * (this.jump > 0 ? 0.2 : 1); this.yawRate = lerp(this.yawRate, yawT * (jet ? 2.4 : 1.9) * (sp.turn || 1), clamp(h * (sp.ship ? 0.6 : 2.2), 0, 1));
     this.axLong = lerp(this.axLong, fL / m, h * 6); this.ayLat = lerp(this.ayLat, vLong * this.yawRate, h * 6);
     const x0 = this.x, z0 = this.z; this.x += this.vx * h; this.z += this.vz * h; this.yaw += this.yawRate * h;
     // waterline, waves and air time
-    const wl = waterAt(map, this.x, this.z); const fl = sp.float || [0.3, 0.45]; const wv = WAVE(this.x, this.z, this.t) * (map.calm ? 0.05 : 0.22);
+    const wl = waterAt(map, this.x, this.z); const fl = sp.float || [0.3, 0.45]; const wk = sp.waveK ?? 1; const wv = WAVE(this.x, this.z, this.t) * (map.calm ? 0.05 : 0.22) * wk;
     const rest = (wl ?? bedAt(map, this.x, this.z)) + lerp(fl[0], fl[1], this.plane) + wv;
     if (this.jump > 0) { this.vy -= G * h; this.y += this.vy * h; if (this.y <= rest) { if (this.vy < -4) this.events.push({ t: 'splash', v: -this.vy }); this.y = rest; this.vy = 0; this.jump = 0; } }
     else { const slope = (WAVE(this.x + Fx * 2, this.z + Fz * 2, this.t) - WAVE(this.x, this.z, this.t)) * (map.calm ? 0.05 : 0.22) / 2; this.vy = (rest - this.y) / h * 0.15; this.y = lerp(this.y, rest, clamp(h * 8, 0, 1));
@@ -523,12 +548,13 @@ export class Boat {
     const pT = (Math.exp(-(((Math.abs(vLong) - 6.5) / 3.2) ** 2)) * (jet ? 0.08 : 0.13) + this.plane * 0.035) * Math.sign(vLong || 1) + this.thr * 0.025 - (this.jump > 0 ? this.vy * 0.01 : 0);
     const wp = (WAVE(this.x + Fx * 1.6, this.z + Fz * 1.6, this.t) - WAVE(this.x - Fx * 1.6, this.z - Fz * 1.6, this.t)) * (map.calm ? 0.02 : 0.06);
     const wr = (WAVE(this.x + Lx, this.z + Lz, this.t) - WAVE(this.x - Lx, this.z - Lz, this.t)) * (map.calm ? 0.02 : 0.05);
-    this.pitch = lerp(this.pitch, pT + wp, clamp(h * 3, 0, 1)); this.roll = lerp(this.roll, clamp(-this.ayLat * (jet ? 0.02 : 0.012), -0.28, 0.28) + wr, clamp(h * 3, 0, 1));
+    this.pitch = lerp(this.pitch, (pT + wp) * (sp.ship ? 0.08 * wk + 0.02 : 1), clamp(h * 3, 0, 1)); this.roll = lerp(this.roll, (clamp(-this.ayLat * (jet ? 0.02 : 0.012), -0.28, 0.28) + wr) * (sp.ship ? 0.25 * wk + 0.1 : 1), clamp(h * 3, 0, 1));
     // shore, shallows and anything sticking out of the water
     const draft = sp.draft || 0.6; const pts = [[0, d.L * 0.48], [0, -d.L * 0.45], [d.W * 0.45, d.L * 0.2], [-d.W * 0.45, d.L * 0.2], [d.W * 0.45, -d.L * 0.3], [-d.W * 0.45, -d.L * 0.3]];
     for (const [lx, lz] of pts) {
       const px = this.x + Lx * lx + Fx * lz, pz = this.z + Lz * lx + Fz * lz; if (this.navigable(map, px, pz, draft)) continue;
       const nx0 = this.x - px, nz0 = this.z - pz; const nl = Math.hypot(nx0, nz0) || 1; const nx = nx0 / nl, nz = nz0 / nl;
+      if (!this.navigable(map, x0 + Lx * lx + Fx * lz, z0 + Lz * lx + Fz * lz, draft) && this.vx * nx + this.vz * nz > 0.05) continue; // already aground there: let it back off
       this.x = x0; this.z = z0; const vn = this.vx * nx + this.vz * nz;
       if (vn < 0) { this.vx -= vn * nx * 1.35; this.vz -= vn * nz * 1.35; this.vx *= 0.7; this.vz *= 0.7; this.scrape = 1;
         if (-vn > 1.5) { const dlx = -(nx * Lx + nz * Lz), dlz = -(nx * Fx + nz * Fz); this.events.push({ t: 'impact', v: -vn, kind: 'rock', x: px, z: pz, lx, lz, dlx, dlz, ly: 0.2, dly: 0, nx, nz }); } }
@@ -538,9 +564,9 @@ export class Boat {
   }
   collide(map) {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const r = this.d.W * 0.5; const wl = waterAt(map, this.x, this.z) ?? -1e9;
-    for (const c of map.colliders.query(this.x, this.z, this.d.L / 2 + 2, this._q || (this._q = []))) {
+    for (const c of map.colliders.query(this.x, this.z, this.d.L / 2 + this.d.W + 2, this._q || (this._q = []))) {
       if (c.h !== undefined && c.h < wl + 0.3) continue; let nx = 0, nz = 0, dep = 0; const ex = c.y0 !== undefined && c.y0 > this.y + 1.5; if (ex) continue;
-      for (const lz of [this.d.L * 0.38, 0, -this.d.L * 0.38]) {
+      const np = Math.max(3, Math.ceil(this.d.L / Math.max(2, this.d.W)) + 1); for (let ip = 0; ip < np; ip++) { const lz = (ip / (np - 1) - 0.5) * this.d.L * 0.8;
         const px = this.x + sy * lz, pz = this.z + cy * lz;
         if (c.t === 'c') { const dx = px - c.x, dz = pz - c.z; const dd = Math.hypot(dx, dz); if (dd < r + c.r && dd > 1e-4 && r + c.r - dd > dep) { nx = dx / dd; nz = dz / dd; dep = r + c.r - dd; } }
         else if (c.t === 'b') { const dx = px - c.x, dz = pz - c.z; const u = dx * c.c + dz * c.s, v = -dx * c.s + dz * c.c; const qu = clamp(u, -c.hx, c.hx), qv = clamp(v, -c.hz, c.hz); const eu = u - qu, ev = v - qv; const dd = Math.hypot(eu, ev); if (dd < r && r - dd > dep) { if (dd > 1e-4) { const wx = eu * c.c - ev * c.s, wz = eu * c.s + ev * c.c; nx = wx / dd; nz = wz / dd; dep = r - dd; } else { const pu = c.hx - Math.abs(u), pv = c.hz - Math.abs(v); if (pu < pv) { nx = Math.sign(u) * c.c; nz = Math.sign(u) * c.s; dep = pu + r; } else { nx = -Math.sign(v) * c.s; nz = Math.sign(v) * c.c; dep = pv + r; } } } }

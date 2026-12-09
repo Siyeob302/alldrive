@@ -506,3 +506,5 @@ function buildATV(spec, opt) {
   } };
   return finish(spec, { root, body, paint, deform, lampGroups, lamps: { head: [head], tail: [tail], rev: [] }, extra });
 }
+
+export { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, truckCab, rearLights, truckAnim, rbox, boatAnim, boatStand };

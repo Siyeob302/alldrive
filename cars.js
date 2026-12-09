@@ -357,6 +357,7 @@ export function shared() {
     darkChrome: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.18, metalness: 1 }),
     gloss: new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.12, metalness: 0.3 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.92, metalness: 0 }),
+    tireTex: (() => { const t = tyreTex(); return new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, bumpMap: t, bumpScale: 3, roughness: 0.9, metalness: 0 }); })(),
     disc: new THREE.MeshStandardMaterial({ color: 0x8d8f93, roughness: 0.35, metalness: 0.9, map: TEX.brushed() }),
     grille: new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.honeycomb(), roughness: 0.5, metalness: 0.4 }),
     well: new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.DoubleSide }),
@@ -466,6 +467,10 @@ export function buildCar(spec, opt = {}) {
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1118, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.6 });
   const roofMat = st.roofPaint ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(st.roofPaint), metalness: 0.1, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }) : paint;
   const roofGlass = st.glassRoof ? new THREE.MeshPhysicalMaterial({ color: 0x05070a, metalness: 0.4, roughness: 0.05, transparent: true, opacity: 0.85, side: THREE.DoubleSide, envMapIntensity: 1.8 }) : paint;
+  if (!lod && !OPEN && !st.noSeams && !['formula', 'bus', 'schoolbus', 'icecream', 'van', 'ambulance', 'monster'].includes(spec.id)) {
+    const Ra2 = S.wr + 0.075; const doors4 = (spec.inter?.seats ?? 4) >= 4; const zA = Math.min(zOf(C.f0) - 0.02, S.zf - Ra2 - 0.06), zB = zOf(C.b ?? (C.r1 + C.f0) / 2);
+    paintDetail(paint, { zA, zB, zC: doors4 ? S.zr + Ra2 + 0.03 : -99, zCowl: zOf(C.f0) + 0.05, zTrunk: zOf(C.r0) - 0.04, xHood: W / 2 * 0.74, ySill: S.clear + 0.1, zFront: L / 2 - 0.3, zRear: -L / 2 + 0.25, flake: spec.metal > 0.3 ? 1 : 0.35 });
+  }
   const rimMat = new THREE.MeshStandardMaterial({ color: st.rimCol, metalness: 0.9, roughness: st.rimCol > 0x808080 ? 0.22 : 0.35 });
   const caliperMat = new THREE.MeshStandardMaterial({ color: st.caliper, metalness: 0.2, roughness: 0.35 });
 
@@ -792,6 +797,44 @@ function badgeTex(letter) {
   const r = { map: ctex(c) }; LT.set(key, r); return r;
 }
 
+// paint: metallic flake under the clear coat, and the shut lines of doors, bonnet and boot (drawn in the shader, so they follow crash dents)
+function paintDetail(mat, o) {
+  const U = { uSZ: { value: new THREE.Vector4(o.zA, o.zB, o.zC, o.zCowl) }, uS2: { value: new THREE.Vector4(o.zTrunk, o.xHood, o.ySill, o.zFront) }, uS3: { value: new THREE.Vector2(o.zRear, o.flake) } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = 'varying vec3 vObjP; varying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObjP = position; vObjN = normal;');
+    sh.fragmentShader = 'uniform vec4 uSZ; uniform vec4 uS2; uniform vec2 uS3; varying vec3 vObjP; varying vec3 vObjN;\nfloat seamL(float d, float px) { return 1.0 - smoothstep(0.0028, 0.0028 + px * 1.5, abs(d)); }\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float seamM = 0.0; float pxw = length(fwidth(vObjP)) + 1e-5;
+  { vec3 n = normalize(vObjN); float side = smoothstep(0.4, 0.72, abs(n.x)), top = smoothstep(0.3, 0.65, n.y); float m = 0.0; float ax = abs(vObjP.x);
+    if (vObjP.y > uS2.z) { m = max(m, seamL(vObjP.z - uSZ.x, pxw) * side); m = max(m, seamL(vObjP.z - uSZ.y, pxw) * side); m = max(m, seamL(vObjP.z - uSZ.z, pxw) * side); }
+    if (vObjP.z > uSZ.w && vObjP.z < uS2.w) m = max(m, seamL(ax - uS2.y, pxw) * top);
+    if (ax < uS2.y) { m = max(m, seamL(vObjP.z - uSZ.w, pxw) * top); m = max(m, seamL(vObjP.z - uS2.x, pxw) * top); }
+    if (vObjP.z < uS2.x && vObjP.z > uS3.x) m = max(m, seamL(ax - uS2.y, pxw) * top);
+    seamM = m * clamp(0.009 / pxw, 0.0, 1.0); diffuseColor.rgb *= 1.0 - 0.78 * seamM; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  { vec3 fc = floor(vObjP * 700.0); float h = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453); vec3 fd = vec3(fract(h * 13.1), fract(h * 71.7), fract(h * 37.3)) - 0.5;
+    normal = normalize(normal + fd * 0.55 * uS3.y * clamp(1.0 - pxw * 260.0, 0.0, 1.0)); }`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  #ifdef USE_CLEARCOAT\n  material.clearcoat *= 1.0 - seamM;\n  #endif');
+  };
+  mat.customProgramCacheKey = () => 'paintDetail';
+}
+// tyre: u = around the wheel, v = across the profile (0..0.32 sidewall, .32-.44 shoulder, .44-.56 tread, .56-.68 shoulder, .68-1 sidewall)
+function tyreTex() {
+  const W = 2048, H = 512; const c = cvs(W, H); const x = c.getContext('2d'); const Y = (v) => (1 - v) * H;
+  x.fillStyle = '#1e1e20'; x.fillRect(0, 0, W, H);
+  // sidewalls: fine moulding rings and raised lettering (one side mirrored so it reads from either side of the car)
+  for (const [v0, v1] of [[0, 0.32], [0.68, 1]]) { for (let k = 0; k < 7; k++) { const v = v0 + (v1 - v0) * (0.08 + k * 0.13); x.fillStyle = k % 2 ? '#232326' : '#1a1a1c'; x.fillRect(0, Y(v) - 2, W, 3); } }
+  const label = (v, flip) => { x.save(); x.font = '700 46px Arial, sans-serif'; x.fillStyle = '#4a4a4f'; x.textBaseline = 'middle'; const words = ['ALL DRIVE', 'P ZERO SPORT', '245/40 ZR19  96Y', 'TUBELESS · RADIAL'];
+    for (let rep = 0; rep < 2; rep++) { let u = rep * W / 2 + 40; for (const w of words) { const tw = x.measureText(w).width; x.save(); x.translate(u + tw / 2, Y(v)); if (flip) x.scale(-1, 1); x.fillText(w, -tw / 2, 0); x.restore(); u += tw + 70; } } x.restore(); };
+  label(0.17, false); label(0.83, true);
+  // shoulders: lateral blocks
+  for (const [v0, v1] of [[0.32, 0.44], [0.56, 0.68]]) for (let u = 0; u < W; u += 24) { x.fillStyle = '#0c0c0d'; x.fillRect(u, Y(v1), 7, (v1 - v0) * H); }
+  // tread: three circumferential grooves and angled sipes
+  x.fillStyle = '#262628'; x.fillRect(0, Y(0.56), W, 0.12 * H); x.fillStyle = '#0a0a0b'; for (const v of [0.47, 0.5, 0.53]) x.fillRect(0, Y(v) - 3, W, 6);
+  x.strokeStyle = '#111113'; x.lineWidth = 3; for (let u = 0; u < W; u += 18) { x.beginPath(); x.moveTo(u, Y(0.555)); x.lineTo(u + 8, Y(0.535)); x.moveTo(u + 4, Y(0.465)); x.lineTo(u + 12, Y(0.445)); x.stroke(); }
+  const t = ctex(c); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
 function makeWheel(spec, rimMat, calMat, lod) {
   const S = spec.shape, st = spec.style; const R = S.wr, w = S.ww; const rimR = R * (st.rimFrac ?? (spec.id === 'pickup' ? 0.62 : 0.72)); const M = shared();
   const spin = new THREE.Group();
@@ -802,9 +845,11 @@ function makeWheel(spec, rimMat, calMat, lod) {
   for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI / 2; prof.push(new THREE.Vector2(R - sh * 0.22 * (1 - Math.sin(a)), -sw * 0.98 + sw * 0.2 * (1 - Math.cos(a)))); }
   const half = prof.slice(); for (let i = half.length - 1; i >= 0; i--) prof.push(new THREE.Vector2(half[i].x, -half[i].y));
   const tg = new THREE.LatheGeometry(prof, lod ? 18 : 40); tg.rotateZ(Math.PI / 2);
+  { const np = prof.length, hp = np / 2; const vmap = (j) => j < 8 ? j / 7 * 0.32 : j < hp ? 0.32 + (j - 7) / (hp - 8) * 0.12 : j < np - 8 ? 0.56 + (j - hp) / (hp - 8) * 0.12 : 0.68 + (j - (np - 8)) / 7 * 0.32;
+    const uv = tg.attributes.uv; for (let i = 0; i < uv.count; i++) { const j = Math.round(uv.getY(i) * (np - 1)); uv.setXY(i, uv.getX(i), vmap(j)); } }
   let tgeo = tg;
   if (st.lugs) { const lg = [tg]; const N = lod ? 18 : 30; for (let i = 0; i < N; i++) for (const side of [-1, 1]) { const b = new THREE.BoxGeometry(w * 0.42, 0.07, 0.15); b.translate(side * w * 0.24, R + 0.015, 0); b.rotateX((i + (side > 0 ? 0.5 : 0)) / N * Math.PI * 2); lg.push(b); } tgeo = mergeAll(lg); }
-  const tire = new THREE.Mesh(tgeo, M.tire); tire.castShadow = true; spin.add(tire);
+  const tire = new THREE.Mesh(tgeo, st.lugs ? M.tire : M.tireTex); tire.castShadow = true; spin.add(tire);
   if (st.whitewall) { const ww2 = new THREE.Mesh(new THREE.RingGeometry(rimR * 1.08, rimR + (R - rimR) * 0.62, lod ? 16 : 40), new THREE.MeshStandardMaterial({ color: 0xf4f2ea, roughness: 0.7 })); ww2.rotation.y = Math.PI / 2; ww2.position.x = w * 0.5 + 0.004; spin.add(ww2); }
   // rim barrel + lip
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, w * 0.86, lod ? 16 : 32, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0.9, roughness: 0.4, side: THREE.DoubleSide })); barrel.rotation.z = Math.PI / 2; spin.add(barrel);

@@ -95,7 +95,7 @@ export function buildRider(o) {
   const leather = vmat(drv ? 0.7 : cyc ? 0.6 : 0.46), armor = new THREE.MeshStandardMaterial({ color: C2.clone().lerp(new THREE.Color(0x777777), 0.15), roughness: 0.35, metalness: 0.15 });
   const gloveM = new THREE.MeshStandardMaterial({ color: GLOVE, roughness: 0.55 }), bootM = new THREE.MeshStandardMaterial({ color: BOOT, roughness: 0.42, metalness: 0.05 }), soleM = new THREE.MeshStandardMaterial({ color: drv ? 0xe8e6e0 : 0x0a0a0a, roughness: 0.9 });
   const skinM = new THREE.MeshStandardMaterial({ color: SKIN, roughness: drv ? 0.7 : 0.6 }); const jointM = new THREE.MeshStandardMaterial({ color: C1, roughness: drv ? 0.7 : cyc ? 0.6 : 0.46, metalness: 0.04 });
-  const helmetM = new THREE.MeshPhysicalMaterial({ color: o.helmet, roughness: 0.14, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const helmetM = new THREE.MeshPhysicalMaterial({ color: o.helmet ?? 0xf2f2f2, roughness: 0.14, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
   const visorM = new THREE.MeshPhysicalMaterial({ color: 0x0b1016, roughness: 0.03, metalness: 0.7, clearcoat: 1, envMapIntensity: 1.6 });
   // suit colours: main colour with side panels and a centre stripe in the second colour
   const suitCol = (a, y) => { if (drv) return y > 0.9 ? SKIN : C1; const side = Math.abs(Math.sin(a)) > 0.82; const stripe = Math.abs(a - Math.PI * 2) < 0.12 || a < 0.12; return side || (stripe && !cyc) ? C2 : C1; };
@@ -418,12 +418,12 @@ export function seatDriver(inter, d, spec) {
   const r = buildRider({ kind: d.kind || 'driver', suit: d.suit ?? pick(DRV_SHIRT, 0), suit2: d.suit2 ?? pick(DRV_PANTS, 5), skin: pick(DRV_SKIN, 9), hair: pick(DRV_HAIR, 13), shoe: d.shoe, helmet: d.helmet ?? 0xf5d90a });
   r.group.traverse(o => { if (o.isMesh) o.castShadow = false; }); inter.group.add(r.group);
   const tv = V(0, 0, 0).subVectors(d.head, d.hip).normalize(); const neck = d.head.clone().addScaledVector(tv, -0.17);
-  const hands = [V(0, 0, 0), V(0, 0, 0)], sw = d.sw0; let last = 1e9, lastFp = null;
+  const hands = [V(0, 0, 0), V(0, 0, 0)], sw = d.sw0; let last = 1e9, lastFp = null; const rz0 = sw.rotation.z; sw.rotation.z = 0; sw.updateMatrix(); const M0 = sw.matrix.clone(); sw.rotation.z = rz0; // wheel mount without its steering spin
   const P = r.parts; const fpHide = [r.head, P.torso, P.pelvis, P.sL, P.sR, P.uaL, P.uaR];
   const q = { hip: d.hip, neck, hands, feet: d.feet, pelvisOff: d.kind ? null : V(0, 0.01, -0.025), knee: d.knee || [0.1, 1, 0.15], elbow: d.elbow || [0.55, -1, -0.15], headPitch: d.headPitch || 0, footPitch: d.footPitch ?? -0.35 };
   function update(steerRot, fp) {
     const a = clamp(steerRot || 0, -1.25, 1.25);
-    if (Math.abs(a - last) > 0.003) { last = a; sw.updateMatrix(); const c = Math.cos(a), sn = Math.sin(a); hands[0].set(c * d.R, sn * d.R, d.hz ?? -0.02).applyMatrix4(sw.matrix); hands[1].set(-c * d.R, -sn * d.R, d.hz ?? -0.02).applyMatrix4(sw.matrix); r.pose(q); }
+    if (Math.abs(a - last) > 0.003) { last = a; const c = Math.cos(a), sn = Math.sin(a); hands[0].set(c * d.R, sn * d.R, d.hz ?? -0.02).applyMatrix4(M0); hands[1].set(-c * d.R, -sn * d.R, d.hz ?? -0.02).applyMatrix4(M0); r.pose(q); }
     if (fp !== lastFp) { lastFp = fp; for (const o of fpHide) o.visible = !fp; }
   }
   update(0, false); return { group: r.group, update, rider: r };

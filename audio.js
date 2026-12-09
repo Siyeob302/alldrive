@@ -74,6 +74,14 @@ export class AudioFX {
       e.tail = keep(c.createOscillator()); e.tail.type = 'sawtooth'; const tl = c.createBiquadFilter(); tl.type = 'lowpass'; tl.frequency.value = 600; e.tailG = c.createGain(); e.tailG.gain.value = 0; e.tail.connect(tl).connect(e.tailG).connect(out);
       for (const n of [ns, e.am, e.sub, e.tur, n2, e.tail]) n.start(0); out.gain.setTargetAtTime(0.95, c.currentTime, 0.3); return;
     }
+    if (cfg.type === 'none') { e.none = true; return; } // paddled / unpowered
+    if (cfg.type === 'turbine' || cfg.type === 'drone') { // jet turbine (fan + core whine + low roar) or drone props (detuned buzz): tonal only, no noise
+      e.tone = cfg.type; e.spool = 0; const osc = (type) => { const o = keep(c.createOscillator()); o.type = type; const g = c.createGain(); g.gain.value = 0; o.connect(g); o.start(); return { o, g }; };
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cfg.type === 'drone' ? 2600 : 5200; lp.connect(out); e.tlp = lp;
+      e.t = cfg.type === 'drone' ? [osc('sawtooth'), osc('sawtooth'), osc('sine'), osc('triangle')] : [osc('sine'), osc('triangle'), osc('sine'), osc('sawtooth')];
+      const rl = c.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = cfg.type === 'drone' ? 900 : 160; e.t[3].g.connect(rl).connect(out); for (let i = 0; i < 3; i++) e.t[i].g.connect(lp);
+      out.gain.setTargetAtTime(cfg.type === 'drone' ? 0.6 : 0.9, c.currentTime, 0.3); return;
+    }
     if (cfg.type === 'ev') {
       e.ev = true;
       e.o1 = keep(c.createOscillator()); e.o1.type = 'sine'; e.o2 = keep(c.createOscillator()); e.o2.type = 'triangle'; e.o3 = keep(c.createOscillator()); e.o3.type = 'sine';
@@ -143,6 +151,13 @@ export class AudioFX {
     } else if (e && e.heli) {
       const r = clamp(s.rpm / 100, 0, 1); const bpf = 4 * 6.6 * r; e.am.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05); e.sub.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05);
       e.thump.gain.setTargetAtTime(r * (0.25 + s.thr * 0.6), t, 0.08); e.subG.gain.setTargetAtTime(r * (0.55 + s.thr * 0.6), t, 0.08); e.tur.frequency.setTargetAtTime(800 + r * 4600, t, 0.2); e.turG.gain.setTargetAtTime(r * 0.03, t, 0.2); e.hiss.gain.setTargetAtTime(r * 0.07, t, 0.1); e.tail.frequency.setTargetAtTime(30 + r * 85, t, 0.1); e.tailG.gain.setTargetAtTime(r * 0.03, t, 0.1);
+    } else if (e && e.none) { /* silent */
+    } else if (e && e.tone) {
+      const T = e.t; e.spool += (clamp(Math.abs(s.thr), 0, 1) - e.spool) * clamp(dt * (e.tone === 'drone' ? 6 : 0.55), 0, 1); const N = e.tone === 'drone' ? clamp(s.rpm / 100, 0, 1) : 0.22 + 0.78 * e.spool;
+      if (e.tone === 'drone') { const f = (170 + 230 * e.spool) * N; T[0].o.frequency.setTargetAtTime(Math.max(1, f), t, 0.03); T[1].o.frequency.setTargetAtTime(Math.max(1, f * 1.034), t, 0.03); T[2].o.frequency.setTargetAtTime(Math.max(1, f * 2.01), t, 0.03); T[3].o.frequency.setTargetAtTime(Math.max(1, f * 0.5), t, 0.03);
+        const g = 0.07 * N; T[0].g.gain.setTargetAtTime(g, t, 0.05); T[1].g.gain.setTargetAtTime(g * 0.8, t, 0.05); T[2].g.gain.setTargetAtTime(g * 0.4, t, 0.05); T[3].g.gain.setTargetAtTime(g * 0.6, t, 0.05); }
+      else { const fan = 210 + 980 * N; T[0].o.frequency.setTargetAtTime(fan, t, 0.05); T[1].o.frequency.setTargetAtTime(fan * 2, t, 0.05); T[2].o.frequency.setTargetAtTime(2600 + 3400 * N, t, 0.05); T[3].o.frequency.setTargetAtTime(38 + 34 * N, t, 0.05);
+        T[0].g.gain.setTargetAtTime(0.11 * N, t, 0.08); T[1].g.gain.setTargetAtTime(0.035 * N, t, 0.08); T[2].g.gain.setTargetAtTime(0.012 * N * N, t, 0.08); T[3].g.gain.setTargetAtTime(0.16 * (0.25 + 0.75 * N), t, 0.08); }
     } else if (e && e.ev) {
       const m = s.rpm / 60; const load = clamp(Math.abs(s.thr) + 0.15, 0, 1);
       e.o1.frequency.setTargetAtTime(Math.max(30, m * 4), t, k); e.o2.frequency.setTargetAtTime(Math.max(60, m * 8.5), t, k); e.o3.frequency.setTargetAtTime(6000 + m * 2, t, k);
@@ -203,6 +218,8 @@ AudioFX.prototype.remoteVoice = function (spec) {
   if (!this.ctx || !spec || !spec.sound) return null; const c = this.ctx, cfg = spec.sound; if (cfg.type === 'bicycle') return null;
   const pan = c.createPanner(); pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 8; pan.rolloffFactor = 1.0; pan.maxDistance = 1000;
   const g = c.createGain(); g.gain.value = 0; g.connect(pan).connect(this.remBus); const v = { pan, g, cfg, spec, nodes: [], on: false };
+  if (cfg.type === 'none') return null;
+  if (cfg.type === 'turbine' || cfg.type === 'drone') { const dr = cfg.type === 'drone'; const o1 = c.createOscillator(), o2 = c.createOscillator(); o1.type = dr ? 'sawtooth' : 'sine'; o2.type = dr ? 'sawtooth' : 'sawtooth'; const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = dr ? 1800 : 180; const a = c.createGain(), b = c.createGain(); a.gain.value = dr ? 0.05 : 0.1; b.gain.value = dr ? 0.04 : 0.14; o1.connect(a).connect(g); o2.connect(l).connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.tone = [o1, o2, cfg.type]; return v; }
   if (cfg.type === 'ev') { const o1 = c.createOscillator(), o2 = c.createOscillator(); o2.type = 'triangle'; const a = c.createGain(), b = c.createGain(); a.gain.value = 0.16; b.gain.value = 0.05; o1.connect(a).connect(g); o2.connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.ev = [o1, o2]; }
   else if (cfg.type === 'heli') { const re = new Float32Array(40), im = new Float32Array(40); for (let i = 1; i < 40; i++) re[i] = Math.exp(-i * 0.12); const o = c.createOscillator(); o.setPeriodicWave(c.createPeriodicWave(re, im)); const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 220; const a = c.createGain(); a.gain.value = 0.7; o.connect(l).connect(a).connect(g); o.start(); v.nodes.push(o); v.heli = o; }
   else {
@@ -221,6 +238,7 @@ AudioFX.prototype.remoteUpdate = function (v, x, y, z, rpm, thr, on) {
   if (v.wk) { v.rpmP.setTargetAtTime(Math.max(0, rpm), t, 0.03); v.loadP.setTargetAtTime(load, t, 0.05); v.lp.frequency.setTargetAtTime((800 + r * 2400 + load * 1600) * Math.sqrt(v.cfg.formant || 1), t, 0.05); }
   else if (v.osc) { v.osc.frequency.setTargetAtTime(Math.max(1, rpm / 120), t, 0.03); v.lp.frequency.setTargetAtTime(500 + r * 2600, t, 0.05); }
   else if (v.ev) { const m = rpm / 60; v.ev[0].frequency.setTargetAtTime(Math.max(30, m * 4), t, 0.05); v.ev[1].frequency.setTargetAtTime(Math.max(60, m * 8.5), t, 0.05); }
+  else if (v.tone) { const dr = v.tone[2] === 'drone'; const N = dr ? 1 : 0.25 + 0.75 * clamp(thr, 0, 1); v.tone[0].frequency.setTargetAtTime(dr ? 170 + 230 * clamp(thr, 0, 1) : 210 + 980 * N, t, 0.05); v.tone[1].frequency.setTargetAtTime(dr ? (170 + 230 * clamp(thr, 0, 1)) * 1.03 : 38 + 34 * N, t, 0.05); }
   else if (v.heli) v.heli.frequency.setTargetAtTime(Math.max(0.5, 4 * 6.6 * clamp(rpm / 100, 0, 1)), t, 0.05);
 };
 AudioFX.prototype.remoteDrop = function (v) {

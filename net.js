@@ -4,16 +4,20 @@ const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const PREFIX = 'rdrive-k7-';
 const MAX = 6;
 
+let LIBP = null;
 function loadLib() {
-  if (window.peerjs && window.peerjs.Peer) return Promise.resolve(window.peerjs.Peer);
-  return new Promise((res, rej) => {
+  if (window.peerjs && window.peerjs.Peer) return Promise.resolve(window.peerjs.Peer); if (LIBP) return LIBP;
+  LIBP = new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = LIB; s.async = true;
     s.onload = () => (window.peerjs && window.peerjs.Peer ? res(window.peerjs.Peer) : rej(new Error('lib')));
     s.onerror = () => rej(new Error('lib')); document.head.appendChild(s);
-  });
+  }); LIBP.catch(() => { LIBP = null; }); return LIBP;
 }
+// fetch the PeerJS library in the background so pressing 멀티 doesn't wait for it
+export function preloadNet() { loadLib().catch(() => { }); }
+const rand4 = () => String(1000 + Math.floor(Math.random() * 9000));
 function peerOpts() {
-  const o = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] } };
+  const o = { debug: 0, config: { iceCandidatePoolSize: 4, iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] } };
   const dbg = new URLSearchParams(location.search).get('peer'); // local test server, e.g. ?peer=127.0.0.1:9000
   if (dbg) { const [host, port] = dbg.split(':'); Object.assign(o, { host, port: +port || 9000, path: '/', secure: false, key: 'peerjs' }); }
   return o;
@@ -25,10 +29,18 @@ export const net = {
   peer: null, conns: new Map(), hostConn: null, status: '',
   onMessage: null, onPlayers: null, onClose: null, onStatus: null,
   setStatus(s) { this.status = s; this.onStatus && this.onStatus(s); },
+  // open a signalling connection as soon as the multiplayer menu opens; 방 만들기 / 참가 then reuse it (saves 1~3 s)
+  async warm() {
+    if (this.on || this.spare) return; const sp = { code: rand4() }; this.spare = sp;
+    sp.ready = loadLib().then(Peer => this.mkPeer(Peer, PREFIX + sp.code)); sp.ready.catch(() => { if (this.spare === sp) this.spare = null; });
+    sp.t = setTimeout(() => { if (this.spare === sp) { this.spare = null; sp.ready.then(p => p.destroy()).catch(() => { }); } }, 240000);
+  },
+  async takeSpare() { const sp = this.spare; this.spare = null; if (!sp) return null; clearTimeout(sp.t); try { const p = await sp.ready; if (p.destroyed || p.disconnected) { try { p.destroy(); } catch (_) { } return null; } return { p, code: sp.code }; } catch (_) { return null; } },
   async create(me) {
     this.leave(true); const Peer = await loadLib().catch(() => { throw new Error('멀티 기능을 불러오지 못했어요 (인터넷 확인)'); });
-    for (let tries = 0; tries < 4; tries++) {
-      const code = String(1000 + Math.floor(Math.random() * 9000));
+    const sp = await this.takeSpare(); if (sp) { this.adopt(sp.p); this.code = sp.code; }
+    for (let tries = 0; tries < 4 && !this.code; tries++) {
+      const code = rand4();
       try { await this.openPeer(Peer, PREFIX + code); this.code = code; break; } catch (e) { if (e.type !== 'unavailable-id' || tries === 3) throw new Error(ERR[e.type] || '방을 만들지 못했어요'); }
     }
     this.on = true; this.host = true; this.me = { ...me, id: this.id }; this.players.clear(); this.players.set(this.id, this.me);
@@ -38,15 +50,16 @@ export const net = {
   async join(code, me) {
     this.leave(true); code = String(code).replace(/\D/g, ''); if (code.length !== 4) throw new Error('방 번호 4자리를 입력해 주세요');
     const Peer = await loadLib().catch(() => { throw new Error('멀티 기능을 불러오지 못했어요 (인터넷 확인)'); });
-    try { await this.openPeer(Peer, undefined); } catch (e) { throw new Error(ERR[e.type] || '연결하지 못했어요'); }
+    const sp = await this.takeSpare();
+    if (sp && sp.code !== code) { this.adopt(sp.p); this.peer.on('connection', (x) => { try { x.close(); } catch (_) { } }); }
+    else { if (sp) sp.p.destroy(); try { await this.openPeer(Peer, PREFIX + 'g' + Math.random().toString(36).slice(2, 10)); } catch (e) { throw new Error(ERR[e.type] || '연결하지 못했어요'); } }
     this.setStatus('방에 연결하는 중…');
-    const c = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'json', metadata: { name: me.name } });
-    await new Promise((res, rej) => {
-      const to = setTimeout(() => rej(new Error('응답이 없어요. 방 번호를 확인하거나 다른 네트워크로 해 보세요')), 15000);
-      const fail = (e) => { clearTimeout(to); rej(new Error(ERR[e && e.type] || '그 번호의 방을 찾지 못했어요')); };
-      this.peer.once('error', fail);
-      c.on('open', () => { clearTimeout(to); this.peer.off('error', fail); res(); });
-      c.on('error', fail);
+    const c = await new Promise((res, rej) => {
+      let done = false; const tries = [], timers = [];
+      const end = (err, conn) => { if (done) return; done = true; for (const t of timers) clearTimeout(t); this.peer.off('error', fail); for (const o of tries) if (o !== conn) { try { o.close(); } catch (_) { } } if (err) rej(err); else res(conn); };
+      const fail = (e) => end(new Error(ERR[e && e.type] || '그 번호의 방을 찾지 못했어요'));
+      const attempt = () => { if (done) return; const x = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'json', metadata: { name: me.name } }); tries.push(x); x.on('open', () => end(null, x)); x.on('error', () => { }); };
+      this.peer.on('error', fail); attempt(); timers.push(setTimeout(attempt, 2000), setTimeout(attempt, 4500), setTimeout(attempt, 7500), setTimeout(() => end(new Error('응답이 없어요. 방 번호를 확인하거나 다른 네트워크로 해 보세요')), 14000));
     });
     this.hostConn = c; this.code = code; this.on = true; this.host = false; this.me = { ...me, id: this.id };
     c.on('data', (d) => this.fromHost(d));
@@ -55,21 +68,21 @@ export const net = {
     c.send({ t: 'hello', p: this.me });
     this.setStatus('방 ' + code + ' 참가 중'); return code;
   },
-  openPeer(Peer, id) {
+  mkPeer(Peer, id) {
     return new Promise((res, rej) => {
-      const p = id ? new Peer(id, peerOpts()) : new Peer(peerOpts()); this.peer = p;
+      const p = id ? new Peer(id, peerOpts()) : new Peer(peerOpts());
       const to = setTimeout(() => { p.destroy(); rej({ type: 'socket-error' }); }, 12000);
-      p.once('open', (pid) => { clearTimeout(to); this.id = pid; res(); });
+      p.once('open', () => { clearTimeout(to); res(p); });
       p.once('error', (e) => { clearTimeout(to); p.destroy(); rej(e); });
-      p.on('disconnected', () => { if (this.on && !p.destroyed) { try { p.reconnect(); } catch (_) { } } });
     });
   },
+  adopt(p) { this.peer = p; this.id = p.id; p.on('disconnected', () => { if (this.on && !p.destroyed) { try { p.reconnect(); } catch (_) { } } }); },
+  async openPeer(Peer, id) { this.adopt(await this.mkPeer(Peer, id)); },
   // ---- host side
   accept(c) {
-    c.on('open', () => { if (this.players.size < MAX) this.conns.set(c.peer, c); });
     c.on('data', (d) => this.fromClient(c.peer, d, c));
-    c.on('close', () => this.drop(c.peer));
-    c.on('error', () => this.drop(c.peer));
+    c.on('close', () => { if (this.conns.get(c.peer) === c) this.drop(c.peer); });
+    c.on('error', () => { if (this.conns.get(c.peer) === c) this.drop(c.peer); });
   },
   drop(id) { if (!this.conns.has(id) && !this.players.has(id)) return; this.conns.delete(id); if (this.players.delete(id)) { this.broadcast({ t: 'leave', id }); this.onMessage && this.onMessage(id, 'leave', {}); this.changed(); } },
   fromClient(id, d, conn) {
@@ -107,7 +120,7 @@ export const net = {
     const was = this.on; this.on = false; this.host = false; this.code = '';
     try { if (this.hostConn) this.hostConn.close(); } catch (_) { } for (const c of this.conns.values()) { try { c.close(); } catch (_) { } }
     this.conns.clear(); this.hostConn = null; this.players.clear(); this.room = {};
-    if (this.peer) { try { this.peer.destroy(); } catch (_) { } this.peer = null; }
+    if (this.peer) { try { this.peer.destroy(); } catch (_) { } this.peer = null; } this.id = '';
     if (was && !silent) this.changed(); this.setStatus('');
   },
 };

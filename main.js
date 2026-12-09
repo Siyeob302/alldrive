@@ -7,23 +7,29 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { deformStatic } from './cars.js';
 import { CARS, buildCar } from './cars.js';
 import { MAPS, buildMap, resetProps, SURF } from './maps.js';
+import { makeTutorial } from './tutorial.js';
 import { Vehicle, Heli, Plane, Boat, Sub, updateProps } from './physics.js';
 import { EXTRA, buildExtraVehicle } from './vehicles2.js';
 import { EXTRA2, buildExtra3 } from './vehicles3.js';
 import { EXTRA3, buildExtra4 } from './vehicles4.js';
+import { EXTRA5, buildExtra5 } from './vehicles5.js';
 import { AudioFX } from './audio.js';
-import { net } from './net.js';
+import { net, preloadNet } from './net.js';
 import { TEX, clamp, lerp, setAniso } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+let TUT = null; // practice-ground tutorial (made once the page is ready)
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const isMobile = isTouch && Math.min(screen.width, screen.height) < 900;
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 // ------------------------------------------------------------------ settings
-const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3]; const CATS = ['전체', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
+const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3, ...EXTRA5]; const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
+const inCat = (sp, c) => sp.cat === c || !!(sp.tags && sp.tags.includes(c));
 const SEA = (sp) => sp.kind === 'boat' || sp.kind === 'sub'; const WATER_MAPS = new Set(MAPS.filter(m => m.water).map(m => m.id));
-const buildAny = (spec, opt) => (spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
+const mapOK = (sp, id) => (sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id)); const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
+const mapMsg = (sp) => (sp.maps ? `${sp.name}은(는) ${sp.maps.map(id => (MAPS.find(m => m.id === id) || {}).name).join(' · ')}에서만 탈 수 있어요` : '보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요');
+const buildAny = (spec, opt) => (spec.v5 ? buildExtra5(spec, opt) : spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
 const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off' };
 const S = { ...DEF }; try { Object.assign(S, JSON.parse(localStorage.getItem('alldrive.v1') || localStorage.getItem('realdrive.v2') || '{}')); } catch (_) { }
 // ---- economy: coins (earned only by driving and racing) buy vehicles in the shop
@@ -57,12 +63,14 @@ function setupPost() {
   composer = new EffectComposer(renderer, rt); renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.9); composer.addPass(renderPass); composer.addPass(bloom); composer.addPass(new OutputPass()); resize();
 }
-let dynScale = 1, fAvg = 16.7, dynT = 0, dynCool = 3;
+let dynScale = 1, fAvg = 16.7, dynT = 0, dynCool = 3; let dynLock = false, dynUpAt = -1e9;
 function pixelRatio() { const base = Math.min(window.devicePixelRatio || 1, Q().maxDpr) * parseFloat(S.res); return Math.max(Math.min(base, 0.7), base * dynScale); }
 function autoRes(dt) { // keeps the frame rate up on slower phones
   if (document.hidden) return; fAvg += (dt * 1000 - fAvg) * 0.06; dynCool -= dt; if (dynCool > 0) return;
-  if (fAvg > 25 && dynScale > 0.55) { dynScale = Math.max(0.55, dynScale * 0.85); dynCool = 2.5; dynT = 0; resize(); }
-  else if (fAvg < 17.5 && dynScale < 1) { dynT += dt; if (dynT > 6) { dynScale = Math.min(1, dynScale * 1.12); dynCool = 4; dynT = 0; resize(); } }
+  // each resize reallocates the frame buffers (a visible hitch), so step down quickly but step back up only with clear headroom,
+  // and stop stepping up once the scale has bounced (up, then straight back down) - that see-saw was a regular stutter on mid-range phones
+  if (fAvg > 25 && dynScale > 0.55) { if (performance.now() - dynUpAt < 30000) dynLock = true; dynScale = Math.max(0.55, dynScale * 0.85); dynCool = 2.5; dynT = 0; resize(); }
+  else if (fAvg < 15.5 && dynScale < 1 && !dynLock) { dynT += dt; if (dynT > 10) { dynScale = Math.min(1, dynScale * 1.1); dynUpAt = performance.now(); dynCool = 6; dynT = 0; resize(); } }
   else dynT = 0;
 }
 function resize() {
@@ -300,10 +308,15 @@ function spawnCar() {
   const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane, sea = v instanceof Boat || v instanceof Sub; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : sea && v instanceof Sub && m.subSpawn ? m.subSpawn : sea && m.waterSpawn ? m.waterSpawn : m.spawn;
   if (W.race && W.race.T && racePlace()) return;
   let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : sea ? 7 : 4.2), back = -(row - 1) * (plane || heli ? 24 : sea ? 14 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
-  if (heli || plane) v.reset(sx, v.ground(m, sx, sz), sz, sp.yaw); else if (sea) { const wl = m.water ? m.water(sx, sz) : null; v.reset(sx, wl === null ? m.height(sx, sz) : v instanceof Sub ? v.ground(m, sx, sz) : wl + (v.spec.float || [0.3])[0], sz, sp.yaw); } else v.reset(sx, m.height(sx, sz), sz, sp.yaw); if (net.on) net.send('rep');
-  W.camYaw = sp.yaw; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(m); W.dist = 0;
+  let syaw = sp.yaw; if (sea && v instanceof Boat && W.car.dims.L > 20 && m.water) { const R = W.car.dims.L * 0.6, dr = (v.spec.draft || 1) + 0.5; const ok = (x, z) => { for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; if (!v.navigable(m, x + Math.cos(t) * R, z + Math.sin(t) * R, dr)) return false; } return v.navigable(m, x, z, dr); };
+    const clear = (x, z, lim) => { let c = 1e9; for (let a = 0; a < 12; a++) { const t = a / 12 * Math.PI * 2; let run = 0; for (let d = 20; d <= lim; d += 20) { if (!v.navigable(m, x + Math.cos(t) * d, z + Math.sin(t) * d, dr)) break; run = d; } c = Math.min(c, run); if (c < lim * 0.5) return c; } return c; };
+    const need = W.car.dims.L * 2.2; let best = null, bc = -1; if (!(ok(sx, sz) && clear(sx, sz, need) >= need)) { for (let rr = 40; rr <= 1200 && bc < need; rr += 40) for (let a = 0; a < 24; a++) { const t = a / 24 * Math.PI * 2, x = sx + Math.cos(t) * rr, z = sz + Math.sin(t) * rr; if (!ok(x, z)) continue; const c = clear(x, z, need); if (c > bc) { bc = c; best = { x, z }; } if (bc >= need) break; } if (best) { sx = best.x; sz = best.z; } }
+    let bd = -1; for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; let run = 0; for (let k = 1; k <= 60; k++) { if (!v.navigable(m, sx + Math.sin(t) * k * 15, sz + Math.cos(t) * k * 15, dr)) break; run = k; } if (run > bd) { bd = run; syaw = t; } } }
+  if (heli || plane) v.reset(sx, v.ground(m, sx, sz), sz, sp.yaw); else if (sea) { const wl = m.water ? m.water(sx, sz) : null; v.reset(sx, wl === null ? m.height(sx, sz) : v instanceof Sub ? v.ground(m, sx, sz) : wl + (v.spec.float || [0.3])[0], sz, syaw); } else v.reset(sx, m.height(sx, sz), sz, sp.yaw); if (net.on) net.send('rep');
+  W.camYaw = syaw; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(m); W.dist = 0;
   W.lap = m.track && !heli && !plane && !net.on ? { t: 0, best: null, last: null, idx: -1, half: false, started: false, n: 0 } : null; $('lap').classList.toggle('hidden', !W.lap);
   placeCamera(true);
+  if (TUT && TUT.active) TUT.onRespawn();
 }
 function setupControls(kind) {
   const heli = kind === 'heli' || kind === 'plane' || kind === 'sub';
@@ -314,7 +327,7 @@ function setupControls(kind) {
 }
 let building = false;
 async function startDrive() {
-  if (building) return; const mp = net.on; const R = net.room; const racing = mp && R.mode === 'race', tagging = mp && R.mode === 'tag'; if (mp) { S.mapId = R.map; if (R.tod) S.tod = R.tod; } building = true; audioOn(); for (const k of ['gas', 'brake', 'hb', 'horn', 'l', 'r']) touch[k] = false; touch.jx = touch.jy = touch.wheel = 0;
+  if (building) return; if (TUT) TUT.stop(); const mp = net.on; const R = net.room; const racing = mp && R.mode === 'race', tagging = mp && R.mode === 'tag'; if (mp) { S.mapId = R.map; if (R.tod) S.tod = R.tod; } building = true; audioOn(); for (const k of ['gas', 'brake', 'hb', 'horn', 'l', 'r']) touch[k] = false; touch.jx = touch.jy = touch.wheel = 0;
   for (const id of ['playSheet', 'mpSheet', 'resSheet', 'buySheet', 'nameSheet', 'settings']) $(id).classList.add('hidden'); closeMenu(); show('loading'); const bar = $('ldBar'), txt = $('ldText'); const step = async (p, t) => { bar.style.width = p + '%'; txt.textContent = t; await nextFrame(); };
   await step(8, '노면과 텍스처 굽는 중…');
   const key = S.mapId + '|' + Q().density + '|' + (S.quality === 'high' || S.quality === 'ultra');
@@ -326,7 +339,7 @@ async function startDrive() {
     beacons();
   }
   if (tagging && R.first === net.id && S.carId !== 'police') { W.tagPrev = S.carId; S.carId = 'police'; net.updateMe(myInfo()); } // the first tagger drives the police car
-  let swapped = false; if ((SEA(curSpec()) && !WATER_MAPS.has(S.mapId)) || ((racing || tagging) && !raceOK(curSpec()))) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); swapped = true; net.updateMe(myInfo()); }
+  let swapped = false; if (!mapOK(curSpec(), S.mapId) || ((racing || tagging) && !raceOK(curSpec()))) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); swapped = true; net.updateMe(myInfo()); }
   W.race = racing ? newRace(R) : null; W.tag = tagging ? newTag(R) : null; W.finStop = false; W.hold = mp && (R.state === 'loading' || (R.state === 'race' && (racing || tagging))); W.coinAcc = 0;
   await step(70, '차량 조립 중…'); setupPlayerCar();
   await step(88, '하늘과 조명 맞추는 중…'); applyQuality(); applyTOD(); spawnCar(); snowPts.visible = !!W.map.snow;
@@ -434,23 +447,41 @@ function placeCamera(snap, dt = 0.016) {
     const fov = 62; if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); } return;
   }
   if (kind === 'plane') {
-    const pq = car.root.quaternion; PF.set(0, 0, 1).applyQuaternion(pq); PU.set(0, 1, 0).applyQuaternion(pq); const p = car.root.position; const dist = 13 + Math.min(sp * 0.04, 4);
-    tmpV.copy(p).addScaledVector(PF, -dist).add(PT.set(0, 3.4, 0)).addScaledVector(PU, 1.0); const k = snap ? 1 : 1 - Math.exp(-dt * 9); cam.position.lerp(tmpV, k);
+    const pq = car.root.quaternion; PF.set(0, 0, 1).applyQuaternion(pq); PU.set(0, 1, 0).applyQuaternion(pq); const p = car.root.position; const pc = car.spec.cam, ck = pc ? pc[0] / 13 : 1; const dist = (pc ? pc[0] : 13) + Math.min(sp * 0.04, 4);
+    tmpV.copy(p).addScaledVector(PF, -dist).add(PT.set(0, pc ? pc[1] : 3.4, 0)).addScaledVector(PU, 1.0 * ck); const k = snap ? 1 : 1 - Math.exp(-dt * 9); cam.position.lerp(tmpV, k);
     cam.position.y = Math.max(cam.position.y, W.map.height(cam.position.x, cam.position.z) + 0.8); W.camUp.set(0, 1, 0).lerp(PU, 0.35).normalize(); cam.up.lerp(W.camUp, snap ? 1 : 1 - Math.exp(-dt * 3)).normalize();
-    tmpV2.copy(p).addScaledVector(PF, 6).add(PT.set(0, 1.6, 0)); cam.lookAt(tmpV2); const fov = 62 + Math.min(sp * 0.05, 10); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); } return;
+    tmpV2.copy(p).addScaledVector(PF, 6 * ck).add(PT.set(0, 1.6 * ck, 0)); cam.lookAt(tmpV2); const fov = 62 + Math.min(sp * 0.05, 10); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); } return;
   }
   if (cam.up.y < 0.999) { cam.up.lerp(W.camUp.set(0, 1, 0), snap ? 1 : 1 - Math.exp(-dt * 5)).normalize(); }
   const rev = v.gear < 0 && v.vLong < -1; const target = v.yaw + (rev || heli ? 0 : clamp(Math.atan2(v.vLat, Math.max(5, Math.abs(v.vLong))) * 0.45, -0.5, 0.5) * (sp > 6 ? 1 : 0));
   W.camYaw = snap ? v.yaw : lerpAng(W.camYaw, target, 1 - Math.exp(-dt * (heli ? 2.6 : 4.2)));
   const cs = car.spec.cam; const floorAt = (x, z) => (kind === 'sub' && W.map.seabed ? W.map.seabed(x, z) : W.map.height(x, z));
-  const dist = heli ? 13.5 + Math.min(sp * 0.02, 4) : cs ? cs[0] + Math.min(sp * 0.02, 2) : Math.max(two ? 4.3 : 0, d.L * 1.32 + 1.2 + Math.min(sp * 0.018, 1.6)); const hgt = (heli ? 4.6 : cs ? cs[1] : d.H * 0.78 + 0.75) + W.look.pitch * 3;
+  const dist = heli ? (cs ? cs[0] : 13.5) + Math.min(sp * 0.02, 4) : cs ? cs[0] + Math.min(sp * 0.02, 2) : Math.max(two ? 4.3 : 0, d.L * 1.32 + 1.2 + Math.min(sp * 0.018, 1.6)); const hgt = (heli ? (cs ? cs[1] : 4.6) : cs ? cs[1] : d.H * 0.78 + 0.75) + W.look.pitch * 3 * Math.max(1, d.H / 3);
   const yaw = W.camYaw + W.look.yaw; const cx = v.x - Math.sin(yaw) * dist, cz = v.z - Math.cos(yaw) * dist; const gy = floorAt(cx, cz);
   tmpV.set(cx, Math.max(v.y - v.wr + hgt, gy + 0.6), cz);
+  const room = camClip(v.x, v.z, tmpV); if (room < dist) tmpV.y = Math.max(tmpV.y, v.y - v.wr + d.H + 0.5 + (1 - room / dist) * 2.2); // wall behind: come in and look down over the car
   if (snap) cam.position.copy(tmpV); else { const kxz = 1 - Math.exp(-dt * (heli ? 6 : 14)); cam.position.x = lerp(cam.position.x, tmpV.x, kxz); cam.position.z = lerp(cam.position.z, tmpV.z, kxz); cam.position.y = lerp(cam.position.y, tmpV.y, 1 - Math.exp(-dt * (heli ? 4 : 6))); }
   cam.position.y = Math.max(cam.position.y, floorAt(cam.position.x, cam.position.z) + 0.5);
-  const ahead = heli ? 3 : two ? 0.8 : 1.2; tmpV2.set(v.x + Math.sin(v.yaw) * ahead, v.y - v.wr + (heli ? 1.6 : d.H * 0.62), v.z + Math.cos(v.yaw) * ahead); cam.lookAt(tmpV2);
+  camClip(v.x, v.z, cam.position);
+  const ahead = heli ? (cs ? cs[0] * 0.22 : 3) : two ? 0.8 : 1.2; tmpV2.set(v.x + Math.sin(v.yaw) * ahead, v.y - v.wr + (heli ? (cs ? cs[1] * 0.35 : 1.6) : d.H * 0.62), v.z + Math.cos(v.yaw) * ahead); cam.lookAt(tmpV2);
   if (shake > 0.01) { cam.position.x += (Math.random() - 0.5) * shake * 0.3; cam.position.y += (Math.random() - 0.5) * shake * 0.3; }
   const fov = (heli ? 60 + Math.min(sp * 0.06, 12) : 58 + Math.min(sp * 0.16, 20)); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); }
+}
+// keep the chase camera on this side of walls: a camera inside a building shows the street through it
+const CAM_H = { building: 40, tree: 10, pole: 8, rock: 2.5, wall: 1.3, concrete: 1.3, metal: 1.2, car: 1.7 }; const camQ = [];
+function camClip(px, pz, cp) {
+  const dx = cp.x - px, dz = cp.z - pz; const len = Math.hypot(dx, dz); if (len < 0.5) return Infinity; let tHit = 1; const M = 0.35;
+  for (const c of W.map.colliders.query(px + dx / 2, pz + dz / 2, len / 2 + 2, camQ)) {
+    const top = c.h ?? CAM_H[c.kind] ?? 3; if (top < cp.y - 0.15) continue; let t = 1;
+    if (c.t === 'b') { const u0 = (px - c.x) * c.c + (pz - c.z) * c.s, v0 = -(px - c.x) * c.s + (pz - c.z) * c.c, du = dx * c.c + dz * c.s, dv = -dx * c.s + dz * c.c; const ex = c.hx + M, ez = c.hz + M;
+      if (Math.abs(u0) < ex && Math.abs(v0) < ez) continue; let t0 = 0, t1 = 1; let ok = true;
+      for (let ax = 0; ax < 2; ax++) { const p0 = ax ? v0 : u0, d = ax ? dv : du, e = ax ? ez : ex; if (Math.abs(d) < 1e-9) { if (Math.abs(p0) > e) ok = false; continue; } let a = (-e - p0) / d, b = (e - p0) / d; if (a > b) { const tt = a; a = b; b = tt; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+      if (ok && t0 <= t1 && t0 > 0) t = t0; }
+    else if (c.t === 'c') { if (c.r < 0.9) continue; const R = c.r + M, fx = px - c.x, fz = pz - c.z; const a = dx * dx + dz * dz, b = 2 * (fx * dx + fz * dz), q = fx * fx + fz * fz - R * R; if (q < 0) continue; const D = b * b - 4 * a * q; if (D >= 0) { const tt = (-b - Math.sqrt(D)) / (2 * a); if (tt > 0 && tt < 1) t = tt; } }
+    if (t < tHit) tHit = t;
+  }
+  if (tHit < 1) { const k = Math.max(0.6 / len, tHit); cp.x = px + dx * k; cp.z = pz + dz * k; return len * k; }
+  return Infinity;
 }
 function setCam(c) { S.cam = c; save(); for (const b of document.querySelectorAll('#camSeg button')) b.setAttribute('aria-pressed', b.dataset.cam === c); if (W.car && mode === 'drive') W.car.glass.opacity = c === 'first' ? 0.13 : 0.42; W.look.yaw = W.look.pitch = 0; }
 
@@ -678,7 +709,7 @@ function driveUpdate(dt) {
   readInput(dt); v.assist = S.assist === 'on'; if (W.finStop && !W.hold) { inp.throttle = 0; inp.brake = Math.max(inp.brake, 0.7); inp.up = false; } if (W.hold) { inp.throttle = 0; inp.brake = 0; inp.handbrake = true; inp.steer = 0; inp.joyX = inp.joyY = 0; inp.up = inp.down = false; }
   if (map.setLoad) map.setLoad(v.x, v.z, v.m || 1500, v.speed || 0, dt);
   v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
-  handleEvents(); map.update && map.update(dt, W.time);
+  handleEvents(); map.update && map.update(dt, W.time); if (TUT) TUT.update(dt);
   updateCarVisual(dt); updateCarLights(); particlesAndSkids(dt); blobUpdate();
   placeCamera(false, dt); if (REM.size && audio.ctx) { W.cam.getWorldDirection(lisF); lisU.set(0, 1, 0).applyQuaternion(W.cam.quaternion); audio.setListener(W.cam.position, lisF, lisU); } underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
   const cp = W.car.root.position; sun.position.copy(cp).addScaledVector(sunDir, 180); sun.target.position.copy(cp);
@@ -697,6 +728,7 @@ let mode = 'boot';
 function show(m) {
   mode = m; if (m !== 'drive' && W.under) { W.under = false; W.scene.background = null; sky.visible = S.tod !== 'night'; nightDome.visible = stars.visible = moon.visible = S.tod === 'night'; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false); } $('garage').classList.toggle('hidden', m !== 'garage'); $('mapsel').classList.toggle('hidden', m !== 'mapsel'); $('home').classList.toggle('hidden', m !== 'home'); $('lobby').classList.toggle('hidden', m !== 'lobby'); $('loading').classList.toggle('hidden', m !== 'loading'); $('hud').classList.toggle('hidden', m !== 'drive');
   if (m !== 'drive' && m !== 'loading' && audio.ctx) { for (const rm of REM.values()) if (rm.voice) { audio.remoteDrop(rm.voice); rm.voice = null; } W.siren = false; try { audio.update({ rpm: 0, thr: 0, speed: 0, skid: 0, surf: 'asphalt', boost: 0, scrape: 0, fp: false, horn: false, siren: false }, 0.016); } catch (_) { } audio.stopEngine(); }
+  if (m !== 'drive' && m !== 'loading' && TUT) TUT.stop();
   if (m !== 'drive') { $('raceHud').classList.add('hidden'); $('rMap').classList.add('hidden'); $('cdown').classList.add('hidden'); $('rWait').classList.add('hidden'); }
   if (SHOWM.has(m)) { frameStage(); idlePrebuild(); renderCoins(); if (m === 'garage') { const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
   checkRotate();
@@ -714,7 +746,7 @@ const ICON = {
 const WHEELS = { def: [[15, 26, 5], [45, 26, 5]], bus: [[13, 28, 5], [47, 28, 5]], formula: [[11, 23, 6.5], [49, 23, 6.5]], monster: [[15, 25, 9], [45, 25, 9]] };
 const ICON_OF = { mini: 'sedan', minivan: 'van', jeep: 'suv', rally: 'sedan', limo: 'sedan', wagon: 'suv', schoolbus: 'van', icecream: 'van', ambulance: 'van', gt: 'coupe', hyper: 'coupe', muscle: 'coupe', retro: 'coupe', hatch: 'sedan', sedan: 'sedan', taxi: 'sedan', police: 'sedan', ev: 'sedan', suv: 'suv', pickup: 'pickup', van: 'van', bus: 'bus', formula: 'formula', monster: 'monster' };
 function iconSvg(sp) {
-  const V4I = { 'garbage': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 9c0-2 2-3 4-3h28v18H2z"/><path d="M36 10h10l4 6h6v8H36z"/><path d="M40 12h5l3 4h-8z" fill="#0b0c0f" opacity=".6"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2"/><circle cx="46" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="46" cy="27" r="2"/></svg>', 'tractor': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M24 4h14v12H24z" opacity=".55"/><path d="M20 15h34v7H20z"/><path d="M48 8h2v8h-2z"/><circle cx="18" cy="22" r="10" fill="#0b0c0f"/><circle cx="18" cy="22" r="4.5"/><circle cx="48" cy="26" r="6" fill="#0b0c0f"/><circle cx="48" cy="26" r="2.6"/></svg>', 'atv': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M10 17c3-4 10-5 16-4h12c5 0 9 1 12 4v4H10z"/><circle cx="28" cy="7" r="4"/><path d="M26 11l4 6" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="25" r="6" fill="#0b0c0f"/><circle cx="14" cy="25" r="2.6"/><circle cx="46" cy="25" r="6" fill="#0b0c0f"/><circle cx="46" cy="25" r="2.6"/></svg>','excavator': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M4 24h30a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8z" opacity=".55"/><path d="M8 14h14v-6h8l2 6v8H8z"/><path d="M24 9h5l1 5h-6z" fill="#0b0c0f" opacity=".6"/><path d="M30 13l14-9 3 2-12 10z"/><path d="M44 4l10 8-2 3-9-7z"/><path d="M50 13l6 2-1 6-7-2z"/></svg>', 'mixer': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M42 9h9l5 7v8H42z"/><path d="M45 11h5l3 5h-8z" fill="#0b0c0f" opacity=".6"/><path d="M4 22l3-12c2-4 26-5 32 2v10z"/><path d="M10 10l6 12M18 9l6 13M26 9l6 13" stroke="#0b0c0f" stroke-width="2" opacity=".45"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'semi': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 6h38v17H2z"/><path d="M42 8h8l6 7v9H42z"/><path d="M44 10h5l4 5h-9z" fill="#0b0c0f" opacity=".6"/><circle cx="8" cy="27" r="4" fill="#0b0c0f"/><circle cx="8" cy="27" r="1.8"/><circle cx="17" cy="27" r="4" fill="#0b0c0f"/><circle cx="17" cy="27" r="1.8"/><circle cx="36" cy="27" r="4" fill="#0b0c0f"/><circle cx="36" cy="27" r="1.8"/><circle cx="51" cy="27" r="4" fill="#0b0c0f"/><circle cx="51" cy="27" r="1.8"/></svg>', 'forklift': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M14 4h3v16h-3zM40 4h3v20h-3z"/><path d="M14 4h26v2H14z"/><path d="M12 14h30v10H12z"/><path d="M8 16h6v8H8z"/><path d="M43 22h14v2H43zM43 12h3v12h-3z"/><circle cx="16" cy="27" r="4" fill="#0b0c0f"/><circle cx="16" cy="27" r="1.8"/><circle cx="36" cy="27" r="5" fill="#0b0c0f"/><circle cx="36" cy="27" r="2.2"/></svg>', 'firetruck': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 10h38v13H2z"/><path d="M40 9h10l6 7v8H40z"/><path d="M42 11h6l4 5h-10z" fill="#0b0c0f" opacity=".6"/><path d="M4 6h34v2H4zM4 3h34v2H4z"/><path d="M8 3v5M14 3v5M20 3v5M26 3v5M32 3v5" stroke="currentColor" stroke-width="1.4"/><path d="M44 6h6v3h-6z" fill="#ff3b2f"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'speedboat': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 18h48l8-4-6 10H8z"/><path d="M22 18l6-7h8l-3 7z" opacity=".7"/><path d="M4 14h3v4H4z"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'jetski': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 20h36l12-4-4 8H10z"/><path d="M18 20l4-5h12l4 5z" opacity=".75"/><circle cx="28" cy="6" r="3"/><path d="M26 9l-2 7h6l4-4 6-1" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'submarine': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 18c0-6 8-9 20-9h10c10 0 16 4 16 9s-6 9-16 9H22C12 27 6 24 6 18z"/><path d="M40 10a8 8 0 0 1 0 16" fill="#7fd8ff" opacity=".8"/><path d="M20 9l2-5h8l1 5z"/><path d="M2 14l5 4-5 4z"/><circle cx="16" cy="18" r="2" fill="#0b0c0f" opacity=".5"/><circle cx="24" cy="18" r="2" fill="#0b0c0f" opacity=".5"/></svg>'}; if (V4I[sp.id]) return V4I[sp.id];
+  const V4I = { 'garbage': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 9c0-2 2-3 4-3h28v18H2z"/><path d="M36 10h10l4 6h6v8H36z"/><path d="M40 12h5l3 4h-8z" fill="#0b0c0f" opacity=".6"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2"/><circle cx="46" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="46" cy="27" r="2"/></svg>', 'tractor': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M24 4h14v12H24z" opacity=".55"/><path d="M20 15h34v7H20z"/><path d="M48 8h2v8h-2z"/><circle cx="18" cy="22" r="10" fill="#0b0c0f"/><circle cx="18" cy="22" r="4.5"/><circle cx="48" cy="26" r="6" fill="#0b0c0f"/><circle cx="48" cy="26" r="2.6"/></svg>', 'atv': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M10 17c3-4 10-5 16-4h12c5 0 9 1 12 4v4H10z"/><circle cx="28" cy="7" r="4"/><path d="M26 11l4 6" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="25" r="6" fill="#0b0c0f"/><circle cx="14" cy="25" r="2.6"/><circle cx="46" cy="25" r="6" fill="#0b0c0f"/><circle cx="46" cy="25" r="2.6"/></svg>','excavator': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M4 24h30a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8z" opacity=".55"/><path d="M8 14h14v-6h8l2 6v8H8z"/><path d="M24 9h5l1 5h-6z" fill="#0b0c0f" opacity=".6"/><path d="M30 13l14-9 3 2-12 10z"/><path d="M44 4l10 8-2 3-9-7z"/><path d="M50 13l6 2-1 6-7-2z"/></svg>', 'mixer': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M42 9h9l5 7v8H42z"/><path d="M45 11h5l3 5h-8z" fill="#0b0c0f" opacity=".6"/><path d="M4 22l3-12c2-4 26-5 32 2v10z"/><path d="M10 10l6 12M18 9l6 13M26 9l6 13" stroke="#0b0c0f" stroke-width="2" opacity=".45"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'semi': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 6h38v17H2z"/><path d="M42 8h8l6 7v9H42z"/><path d="M44 10h5l4 5h-9z" fill="#0b0c0f" opacity=".6"/><circle cx="8" cy="27" r="4" fill="#0b0c0f"/><circle cx="8" cy="27" r="1.8"/><circle cx="17" cy="27" r="4" fill="#0b0c0f"/><circle cx="17" cy="27" r="1.8"/><circle cx="36" cy="27" r="4" fill="#0b0c0f"/><circle cx="36" cy="27" r="1.8"/><circle cx="51" cy="27" r="4" fill="#0b0c0f"/><circle cx="51" cy="27" r="1.8"/></svg>', 'forklift': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M14 4h3v16h-3zM40 4h3v20h-3z"/><path d="M14 4h26v2H14z"/><path d="M12 14h30v10H12z"/><path d="M8 16h6v8H8z"/><path d="M43 22h14v2H43zM43 12h3v12h-3z"/><circle cx="16" cy="27" r="4" fill="#0b0c0f"/><circle cx="16" cy="27" r="1.8"/><circle cx="36" cy="27" r="5" fill="#0b0c0f"/><circle cx="36" cy="27" r="2.2"/></svg>', 'firetruck': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 10h38v13H2z"/><path d="M40 9h10l6 7v8H40z"/><path d="M42 11h6l4 5h-10z" fill="#0b0c0f" opacity=".6"/><path d="M4 6h34v2H4zM4 3h34v2H4z"/><path d="M8 3v5M14 3v5M20 3v5M26 3v5M32 3v5" stroke="currentColor" stroke-width="1.4"/><path d="M44 6h6v3h-6z" fill="#ff3b2f"/><circle cx="11" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="11" cy="27" r="2.0"/><circle cx="22" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="22" cy="27" r="2.0"/><circle cx="48" cy="27" r="4.5" fill="#0b0c0f"/><circle cx="48" cy="27" r="2.0"/></svg>', 'speedboat': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M2 18h48l8-4-6 10H8z"/><path d="M22 18l6-7h8l-3 7z" opacity=".7"/><path d="M4 14h3v4H4z"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'jetski': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 20h36l12-4-4 8H10z"/><path d="M18 20l4-5h12l4 5z" opacity=".75"/><circle cx="28" cy="6" r="3"/><path d="M26 9l-2 7h6l4-4 6-1" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M2 28c6-2 10 2 16 0s10-2 16 0 10 2 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".6"/></svg>', 'submarine': '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 18c0-6 8-9 20-9h10c10 0 16 4 16 9s-6 9-16 9H22C12 27 6 24 6 18z"/><path d="M40 10a8 8 0 0 1 0 16" fill="#7fd8ff" opacity=".8"/><path d="M20 9l2-5h8l1 5z"/><path d="M2 14l5 4-5 4z"/><circle cx="16" cy="18" r="2" fill="#0b0c0f" opacity=".5"/><circle cx="24" cy="18" r="2" fill="#0b0c0f" opacity=".5"/></svg>'}; if (sp.icon) return sp.icon; if (V4I[sp.id]) return V4I[sp.id];
   if (sp.kind === 'bike') return '<svg viewBox="0 0 60 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="24" r="7"/><circle cx="48" cy="24" r="7"/><path d="M12 24l10-9h14l6 4 6 5M22 15l4-6h8l8 7" /><path d="M26 9l10 2 6 8" fill="currentColor"/></svg>';
   if (sp.kind === 'bicycle') return '<svg viewBox="0 0 60 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="24" r="8"/><circle cx="48" cy="24" r="8"/><path d="M12 24h13l8-12H21zM25 24l-4-12M33 12l15 12M31 8h5M21 12l-1-3h-3"/></svg>';
   if (sp.id === 'plane') return '<svg viewBox="0 0 60 34" fill="currentColor"><path d="M6 17c0-2 2-3 5-3h30l8 2c2 1 2 3 0 4l-8 2H11c-3 0-5-1-5-3zM4 11l5 6M24 6h10l-3 9h-4zM10 13l-4-5h4l4 5z"/><path d="M50 12v10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -727,8 +759,8 @@ function iconSvg(sp) {
 }
 // every vehicle is always listed: the ones you own first, locked ones show their price and can be bought on the spot
 const ctxList = () => GCTX === 'shop' ? [...ALL].sort((a, b) => price(a) - price(b)) : [...ALL.filter(c => owns(c.id)), ...ALL.filter(c => !owns(c.id)).sort((a, b) => price(a) - price(b))].filter(c => GCTX !== 'lobby' || net.room.mode !== 'race' || raceOK(c));
-const visibleList = () => { const l = ctxList(); return S.cat === '전체' ? l : l.filter(c => c.cat === S.cat); };
-function renderCats() { const l = ctxList(); const cats = CATS.filter(c => c === '전체' || l.some(sp => sp.cat === c)); if (!cats.includes(S.cat)) S.cat = '전체'; $('gCats').innerHTML = cats.map(c => `<button data-c="${c}" aria-pressed="${c === S.cat}">${c}</button>`).join(''); const b = $('gCats').querySelector('[aria-pressed=true]'); if (b) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+const visibleList = () => { const l = ctxList(); return S.cat === '전체' ? l : l.filter(c => inCat(c, S.cat)); };
+function renderCats() { const l = ctxList(); const cats = CATS.filter(c => c === '전체' || l.some(sp => inCat(sp, c))); if (!cats.includes(S.cat)) S.cat = '전체'; $('gCats').innerHTML = cats.map(c => `<button data-c="${c}" aria-pressed="${c === S.cat}">${c}</button>`).join(''); const b = $('gCats').querySelector('[aria-pressed=true]'); if (b) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
 function renderPick() {
   const vid = viewSpec().id; const shop = GCTX === 'shop';
   $('gPick').innerHTML = visibleList().map(sp => { const own = owns(sp.id); return `<button data-id="${sp.id}" aria-pressed="${sp.id === vid}" title="${sp.name}" class="${!own ? 'locked' : ''}">${iconSvg(sp)}<span>${sp.short || sp.name}</span>${!own ? `<i class="lk">${COIN_SVG}${price(sp).toLocaleString()}</i>` : shop ? '<b class="own">✓</b>' : ''}</button>`; }).join('');
@@ -779,13 +811,13 @@ const ART = {
   stunt: `<defs><linearGradient id="at" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ec2ff"/><stop offset="1" stop-color="#d4efff"/></linearGradient></defs><rect width="300" height="150" fill="url(#at)"/><rect y="96" width="300" height="54" fill="#6b7079"/><path d="M0 150 L0 112 Q60 70 120 112 L120 150Z" fill="#e8e8e8" opacity=".9"/><path d="M8 112 Q60 78 112 112" fill="none" stroke="#e33" stroke-width="4" stroke-dasharray="10 8"/><path d="M150 118 L220 82 L220 118Z" fill="#f2b400"/><path d="M150 118 L220 82" stroke="#222" stroke-width="3" stroke-dasharray="8 8"/>${[236, 248, 260, 242, 254, 248].map((x, i) => `<path d="M${x} ${118 - (i > 2 ? 10 : 0) - (i > 4 ? 10 : 0)} q4 -10 0 -14 q-4 4 0 14z" fill="#fff" stroke="#d22" stroke-width="1.5"/>`).join('')}${[60, 80, 170, 190, 280].map(x => `<path d="M${x} 140 l5 -12 l5 12z" fill="#ff7a00"/>`).join('')}<rect x="120" y="126" width="24" height="12" fill="#7b5a44"/><rect x="124" y="114" width="20" height="12" fill="#5a6b7a"/>`,
 };
 function renderCards() {
-  const lock = false; const sea = SEA(curSpec());
-  if (sea && !lock && !WATER_MAPS.has(S.mapId)) { S.mapId = 'coast'; save(); }
-  $('cards').innerHTML = MAPS.map(m => `<button class="card" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${(!!lock && m.id !== net.room.map) || (sea && !m.water)}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`).join('');
+  const lock = false; const sp0 = curSpec();
+  if (!lock && !mapOK(sp0, S.mapId)) { S.mapId = homeMap(sp0); save(); }
+  $('cards').innerHTML = MAPS.map(m => `<button class="card" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${(!!lock && m.id !== net.room.map) || !mapOK(sp0, m.id)}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`).join('');
   for (const b of document.querySelectorAll('#todSeg button')) b.setAttribute('aria-pressed', b.dataset.tod === S.tod);
   const sel = $('cards').querySelector('[aria-pressed=true]'); sel && sel.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
-$('cards').addEventListener('click', e => { const b = e.target.closest('.card'); if (!b) return; if (SEA(curSpec()) && !WATER_MAPS.has(b.dataset.id)) { toast('보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요', 1800); return; } S.mapId = b.dataset.id; save(); for (const c of $('cards').children) c.setAttribute('aria-pressed', c === b); });
+$('cards').addEventListener('click', e => { const b = e.target.closest('.card'); if (!b) return; if (!mapOK(curSpec(), b.dataset.id)) { toast(mapMsg(curSpec()), 2000); return; } S.mapId = b.dataset.id; save(); for (const c of $('cards').children) c.setAttribute('aria-pressed', c === b); });
 $('cards').addEventListener('dblclick', () => startDrive());
 $('todSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.tod = b.dataset.tod; save(); for (const x of $('todSeg').children) x.setAttribute('aria-pressed', x === b); syncSettings(); });
 // HUD buttons
@@ -870,12 +902,12 @@ function hostEval() {
   if (!net.on || !net.host) return; const R = net.room; const ps = [...net.players.values()];
   if (R.state === 'lobby') {
     const need = COMP(R) ? R.size : 1; const ok = ps.length >= need && ps.every(p => p.ready);
-    if (ok && !hostStartT) { setRoom({ starting: Date.now() }); hostStartT = setTimeout(() => { hostStartT = null; const ps2 = [...net.players.values()]; if (!(ps2.length >= need && ps2.every(p => p.ready))) { setRoom({ starting: 0 }); return; } LOADED.clear(); RES.clear(); PROG.clear(); const extra = net.room.mode === 'tag' ? (() => { const first = ps2[Math.floor(Math.random() * ps2.length)].id; return { it: [first], first, caught: {}, by: {} }; })() : {}; setRoom({ state: 'loading', starting: 0, grid: ps2.map(p => p.id), round: (R.round || 0) + 1, ...extra }); clearTimeout(hostGoT); hostGoT = setTimeout(hostGo, 25000); }, 3200); }
+    if (ok && !hostStartT) { setRoom({ starting: Date.now() }); hostStartT = setTimeout(() => { hostStartT = null; const ps2 = [...net.players.values()]; if (!(ps2.length >= need && ps2.every(p => p.ready))) { setRoom({ starting: 0 }); return; } LOADED.clear(); RES.clear(); PROG.clear(); const extra = net.room.mode === 'tag' ? (() => { const first = ps2[Math.floor(Math.random() * ps2.length)].id; return { it: [first], first, caught: {}, by: {} }; })() : {}; setRoom({ state: 'loading', starting: 0, grid: ps2.map(p => p.id), round: (R.round || 0) + 1, ...extra }); clearTimeout(hostGoT); hostGoT = setTimeout(hostGo, 25000); }, COMP(R) ? 2000 : 300); }
     else if (!ok && hostStartT) { clearTimeout(hostStartT); hostStartT = null; setRoom({ starting: 0 }); }
   } else if (R.state === 'loading') { if (ps.length && ps.every(p => LOADED.has(p.id))) hostGo(); }
   else if (R.state === 'race' && R.mode === 'race') { if (ps.length && ps.every(p => RES.has(p.id))) hostFinish(); }
 }
-function hostGo() { clearTimeout(hostGoT); hostGoT = null; if (!net.host || net.room.state !== 'loading') return; setRoom({ state: 'race' }); net.send('go', { in: 3600 }); onGo(3600); }
+function hostGo() { clearTimeout(hostGoT); hostGoT = null; if (!net.host || net.room.state !== 'loading') return; const ms = COMP(net.room) ? 3600 : 1000; setRoom({ state: 'race' }); net.send('go', { in: ms }); onGo(ms); }
 function hostFin(id, t) { if (!net.host || net.room.state !== 'race') return; if (!RES.has(id)) RES.set(id, t); if (RES.size === 1 && !hostEndT) hostEndT = setTimeout(hostFinish, 40000); hostEval(); }
 function hostFinish() {
   clearTimeout(hostEndT); hostEndT = null; if (!net.host || net.room.state !== 'race') return; if (W.race && !RES.has(net.id)) PROG.set(net.id, W.race.prog);
@@ -886,7 +918,7 @@ function hostFinish() {
 function onRoom(R) {
   renderLobby(); if (!net.on) return;
   if (R.state === 'loading' && Array.isArray(R.grid) && R.grid.includes(net.id) && !building && (mode === 'lobby' || (mode === 'garage' && GCTX === 'lobby')) && W.lastRound !== R.round) { W.lastRound = R.round; startDrive(); }
-  clearInterval(lobbyCdT); if (R.state === 'lobby' && R.starting) { const t0 = performance.now(); const tick = () => { const n = Math.ceil(3 - (performance.now() - t0) / 1000); if (n <= 0 || !net.room.starting) { clearInterval(lobbyCdT); return; } $('lStat').textContent = `${n}초 뒤 출발!`; }; tick(); lobbyCdT = setInterval(tick, 200); }
+  clearInterval(lobbyCdT); if (R.state === 'lobby' && R.starting) { const t0 = performance.now(); const tick = () => { const n = Math.ceil((COMP(R) ? 2 : 0.3) - (performance.now() - t0) / 1000); if (n <= 0 || !net.room.starting) { clearInterval(lobbyCdT); return; } $('lStat').textContent = `${n}초 뒤 출발!`; }; tick(); lobbyCdT = setInterval(tick, 200); }
 }
 function afterLoad(mp, racing) {
   if (!mp) return; renderNetChip(); net.send('ld'); if (net.host) { LOADED.add(net.id); hostEval(); }
@@ -982,7 +1014,7 @@ $('hmSet').onclick = () => { syncSettings(); $('settings').classList.remove('hid
 $('hmName').onclick = () => { $('nmName').value = S.netName; $('nameSheet').classList.remove('hidden'); setTimeout(() => $('nmName').focus(), 50); };
 $('nmSave').onclick = () => { S.netName = ($('nmName').value.trim() || S.netName).slice(0, 12); save(); renderHome(); $('nameSheet').classList.add('hidden'); };
 $('pSingle').onclick = () => { $('playSheet').classList.add('hidden'); openGarage('single'); };
-$('pMulti').onclick = () => { $('playSheet').classList.add('hidden'); mpView('mpMenu'); $('mpName').value = S.netName; $('mpSheet').classList.remove('hidden'); };
+$('pMulti').onclick = () => { net.warm(); $('playSheet').classList.add('hidden'); mpView('mpMenu'); $('mpName').value = S.netName; $('mpSheet').classList.remove('hidden'); };
 // ------------------------------------------------------------------ multi: create / join
 const RACE_MAPS = MAPS.filter(m => m.race).map(m => m.id);
 const NM = { mode: 'free', size: 2, time: 180, tod: 'day', map: null };
@@ -1206,7 +1238,9 @@ function loop(t) {
 // boot
 (async () => {
   await nextFrame(); setupPost(); resize(); renderCats(); renderPick(); mode = 'home'; garageCar(); syncSettings(); setCam(S.cam);
-  show('home'); renderHome(); garageUpdate(0.016); render(garage.scene, garage.cam); $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 600);
+  show('home'); renderHome(); garageUpdate(0.016); render(garage.scene, garage.cam); setTimeout(preloadNet, 2500); $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 600);
   requestAnimationFrame(loop);
-  window.__game = { net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; } };
+  TUT = makeTutorial({ W, S, $, net, audio, save, toast, resetProps: () => W.map && resetProps(W.map),
+    teleport: (x, z, yaw) => { const v = W.veh, m = W.map; if (!v || !m) return; v.reset(x, m.height(x, z), z, yaw); W.camYaw = yaw; W.look.yaw = W.look.pitch = 0; if (W.car.repair) W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); placeCamera(true); } });
+  window.__game = { get tut() { return TUT; }, net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; } };
 })();
