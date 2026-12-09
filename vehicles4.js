@@ -14,7 +14,7 @@ const LIGHT = (col = 0xfff4e0, i = 1.2) => emissive(col, i);
 // ------------------------------------------------------------------ specs
 const diesel = { type: 'diesel', cyl: 6, rough: 0.7, formant: 0.45, turbo: 0.55, pops: 0, sc: 0 };
 export const EXTRA3 = [
-  { id: 'excavator', v4: true, cat: '공사', kind: 'truck', tracked: true, badge: 'X', name: '파워 굴착기', cls: '굴착기 (포클레인)', engine: '6.7L 디젤', hp: 160, torque: 900, mass: 21000, drive: '궤도', top: 11, z100: 99,
+  { id: 'excavator', v4: true, cat: '공사', kind: 'truck', tracked: true, badge: 'X', name: '파워 굴착기', cls: '굴착기 (포크레인)', engine: '6.7L 디젤', hp: 160, torque: 900, mass: 21000, drive: '궤도', top: 11, z100: 99,
     desc: '무한궤도로 어디든 가요. 경적 버튼을 누르면 땅을 파요', gears: [1], final: 34, redline: 2100, idle: 800, grip: 1.25, cgz: 0, hcg: 1.1, curve: 'turbo', maxSteer: 0.2, susp: { sag: 0.05, travel: 0.08 },
     sound: { ...diesel, rough: 0.85 }, action: ['굴착 시작', '굴착 멈춤'], paints: ['#f2b400', '#ff7a00', '#e8e8e8', '#2f6fd1'], metal: 0.3,
     shape: { L: 4.6, W: 2.9, wr: 0.45, ww: 0.6, zf: 1.6, zr: -1.6, track: 2.3, clear: 0.45, H: 3.1 }, style: { hlY: 2.4, tlY: 1.6 }, inter: { accent: 0xffb020 } },

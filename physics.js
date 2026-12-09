@@ -80,8 +80,8 @@ export class Vehicle {
     } else this.revHold = 0;
     if ((fwd && this.vLong < -0.8) || (!fwd && this.vLong > 0.8)) { const t = wantT; wantT = wantB; wantB = t; wantT = 0; }
     this.thr += clamp(wantT - this.thr, -dt * 7, dt * 5); this.brk += clamp(wantB - this.brk, -dt * 8, dt * 8);
-    this.hb = inp.handbrake ? 1 : 0;
-    const sr = inp.steer - this.steer; this.steer += clamp(sr, -dt * 3.2, dt * 3.2);
+    this.hb = inp.handbrake || (this.driftHelp && Math.abs(this.steer) > 0.7 && this.speed > 7) ? 1 : 0; // driftHelp: tutorial makes a hard turn kick the tail out
+    const sr = inp.steer - this.steer; const srate = (this.spec.kind === 'bike' || this.spec.kind === 'bicycle') ? 2.6 : 3.8; this.steer += clamp(sr, -dt * srate, dt * srate); // cars answer a bit quicker, bikes calmer
     if (this.loop) { this.loopStep(dt, inp, map); return; }
     const n = Math.max(1, Math.round(dt / (1 / 120))); const h = dt / n; const z0 = this.z, x0 = this.x;
     this._cand = map.colliders.query(this.x, this.z, Math.max(this.d.L, 4) + Math.hypot(this.vx, this.vz) * dt + 2, this._cand || []);
@@ -164,7 +164,9 @@ export class Vehicle {
     const vLong = this.vx * Fx + this.vz * Fz, vLat = this.vx * Lx + this.vz * Lz; this.vLong = vLong; this.vLat = vLat;
     const speed = Math.hypot(this.vx, this.vz); this.speed = speed;
     // steering
-    const ms = this.maxSteer / (1 + speed * 0.05);
+    // full lock at speed asks only for what the tyres can give (a hard, clean turn instead of a spin), like a driving game
+    let ms = this.maxSteer / (1 + speed * 0.05); const twoW = sp.kind === 'bike' || sp.kind === 'bicycle';
+    if (speed > 2) ms = Math.min(ms, Math.atan(this.wb * (twoW ? 1.05 : 1.05) * G * (sp.grip || 1) / (speed * speed)) + (twoW ? 0.04 : 0.05));
     this.steerAngle = -this.steer * ms;
     // engine
     const wheelRpm = this.wheelRpm(this.gear);
@@ -253,9 +255,12 @@ export class Vehicle {
     }
     if (speed > 0.01) { fxW -= this.vx / speed * drag; fzW -= this.vz / speed * drag; }
     // ESC
-    if (this.assist && speed > 6 && grounded) {
-      const want = vLong * Math.tan(this.steerAngle) / this.wb; const err = this.yawRate - want;
-      if (Math.abs(err) > 0.18) tq -= (err - Math.sign(err) * 0.18) * this.Iyaw * 4;
+    if ((this.assist || twoW) && speed > (twoW ? 2 : 6) && grounded) {
+      // aim for the turn the driver asked for, but never more than the tyres can hold (no spins at full lock)
+      const rMax = (twoW ? 0.95 : 1.05) * G * (sp.grip || 1) / Math.max(4, Math.abs(vLong)); const want = clamp(vLong * Math.tan(this.steerAngle) / this.wb, -rMax, rMax); const err = this.yawRate - want;
+      const db = twoW ? 0.04 : 0.08; if (Math.abs(err) > db) tq -= (err - Math.sign(err) * db) * this.Iyaw * (twoW ? 14 : 6);
+      // two wheels: a motorbike leans into a turn instead of sliding sideways
+      if (twoW && Math.abs(vLat) > 0.12 * Math.abs(vLong) + 0.2) { const cut = vLat * Math.min(1, h * 6); this.vx -= Lx * cut; this.vz -= Lz * cut; }
     }
     // vertical
     const ay = (sumF - m * G - down) / m; this.vy += ay * h; this.y += this.vy * h;
@@ -433,6 +438,8 @@ const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a
 const qrot = (q, v) => { const [x, y, z, w] = q; const ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2]; return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
 const qconj = (q) => [-q[0], -q[1], -q[2], q[3]];
 const qnorm = (q) => { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
+// arcade turn: [fastest turn (rad/s), most g it may pull] per plane
+const PLANE_TURN = { airshow: [0.85, 16], plane: [0.6, 6], jumbo: [0.26, 2.6] };
 const qaxis = (ax, ay, az, ang) => { const s = Math.sin(ang / 2); return [ax * s, ay * s, az * s, Math.cos(ang / 2)]; };
 export class Plane {
   constructor(spec, model) { this.spec = spec; this.car = model; this.m = spec.mass; this.events = []; this.wheels = [{ rot: 0, surf: null }, { rot: 0 }, { rot: 0 }, { rot: 0 }]; this.wr = 0; this.reset(0, 0, 0, 0); }
@@ -462,21 +469,26 @@ export class Plane {
     const a0 = 0.27; let CL; if (Math.abs(alpha) < a0) CL = 0.32 + 5.0 * alpha; else { const s = Math.sign(alpha); CL = (0.32 + 5.0 * a0 * s) - s * (Math.abs(alpha) - a0) * 3.2; if (s > 0) CL = Math.max(CL, 0.45); else CL = Math.min(CL, -0.5); }
     this.stall = Math.abs(alpha) > a0 && V > 8 && !this.onGround;
     const qd = 0.5 * RHO * V * V; const f = qrot(this.q, [0, 0, 1]), u = qrot(this.q, [0, 1, 0]), lft = qrot(this.q, [1, 0, 0]);
+    this.aTrim = V > 8 ? clamp((m * G / Math.max(1, qd * S) - 0.32) / 5, -0.12, 0.2) : 0.05;
     const F = [0, -m * G, 0];
+    let uL = u; if (!this.onGround && this.turnK) { const b = this.rollAngle(); const u1 = qrot(qaxis(f[0], f[1], f[2], b), u), u2 = qrot(qaxis(f[0], f[1], f[2], -b), u); uL = u1[1] > u2[1] ? u1 : u2; }
     if (V > 0.5) {
-      const vh = [v[0] / V, v[1] / V, v[2] / V]; const ud = u[0] * vh[0] + u[1] * vh[1] + u[2] * vh[2]; const L = [u[0] - ud * vh[0], u[1] - ud * vh[1], u[2] - ud * vh[2]]; const Ll = Math.hypot(L[0], L[1], L[2]) || 1;
+      const vh = [v[0] / V, v[1] / V, v[2] / V]; const ud = uL[0] * vh[0] + uL[1] * vh[1] + uL[2] * vh[2]; const L = [uL[0] - ud * vh[0], uL[1] - ud * vh[1], uL[2] - ud * vh[2]]; const Ll = Math.hypot(L[0], L[1], L[2]) || 1;
       const lift = qd * S * CL, drag = qd * S * (0.031 + 0.045 * CL * CL + (this.stall ? 0.12 : 0)), side = -qd * S * 0.55 * beta;
       for (let k = 0; k < 3; k++) F[k] += L[k] / Ll * lift - vh[k] * drag + lft[k] * side;
     }
     const T = this.throttle * (sp.thrust || 3300) * (1 - clamp(V / (sp.vmax || 95), 0, 1) * 0.55) * (this.crashed > 0 ? 0 : 1); for (let k = 0; k < 3; k++) F[k] += f[k] * T;
     // body rates: x = pitch down, y = yaw left, z = roll right
     const auth = clamp(V / (sp.vauth || 28), 0.12, 1) * (sp.agility || 1); const bank = this.rollAngle();
-    const tw = [this.joyY * 1.05 * auth + (this.onGround ? 0 : clamp(alpha - 0.05, -0.4, 0.4) * 2.2 * auth) + (this.stall ? 0.5 : 0), (this.onGround ? 0 : beta * 3.0 * auth), clamp((this.joyX * 1.0 - bank) * 2.6, -1.6, 1.6) * auth];
-    if (!this.onGround) tw[0] -= (1 - Math.cos(bank)) * 0.9 * auth;
+    const TK = PLANE_TURN[sp.id] || [0.5, 5]; const wMax = Math.min(TK[0], TK[1] * G / Math.max(20, V)) * clamp(V / (sp.vauth || 28), 0, 1); this.turnK = wMax;
+    const tgtBank = this.joyX * Math.min(1.3, Math.atan(TK[0] * Math.max(20, V) / G));
+    const tw = [this.joyY * 1.05 * auth + (this.onGround ? 0 : clamp(alpha - this.aTrim, -0.4, 0.4) * 2.2 * auth) + (this.stall ? 0.5 : 0), (this.onGround ? 0 : beta * 3.0 * auth), clamp((tgtBank - bank) * 2.6, -1.6, 1.6) * Math.max(auth, 0.6)];
     for (let k = 0; k < 3; k++) this.w[k] = lerp(this.w[k], tw[k], 1 - Math.exp(-h * 5));
     if (this.onGround) { this.w[2] = 0; this.w[1] = -this.joyX * clamp(V / 6, 0, 1) * 0.55; }
     this.q = qnorm(qmul(this.q, qaxis(1, 0, 0, this.w[0] * h))); this.q = qnorm(qmul(this.q, qaxis(0, 1, 0, this.w[1] * h))); this.q = qnorm(qmul(this.q, qaxis(0, 0, 1, this.w[2] * h)));
     this.vx += F[0] / m * h; this.vy += F[1] / m * h; this.vz += F[2] / m * h;
+    if (!this.onGround && this.turnK && Math.abs(this.joyX) > 0.02 && !this.stall) { const dp = -this.joyX * this.turnK * h; const c = Math.cos(dp), sn = Math.sin(dp);
+      const vx = this.vx * c + this.vz * sn, vz = -this.vx * sn + this.vz * c; this.vx = vx; this.vz = vz; this.q = qnorm(qmul(qaxis(0, 1, 0, dp), this.q)); }
     this.axLong = (F[0] * f[0] + F[1] * f[1] + F[2] * f[2]) / m;
     if (this.onGround) { // wheels: no sideways slide, rolling friction, brakes, nose can't dig in
       const fh = Math.hypot(f[0], f[2]) || 1; const fx = f[0] / fh, fz = f[2] / fh; let vl = this.vx * fx + this.vz * fz;

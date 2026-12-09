@@ -79,10 +79,10 @@ export function makeTutorial(ctx) {
     { sec: '버튼', n: '', spot: () => $('hReset'), keys: ['KeyR'], text: '막히면 <em>다시하기</em>! 출발 자리로 돌아가요. 눌러 보세요' },
     { sec: '기술', n: '', text: '기본 끝! 👏 이제 <em>드리프트 · 회전</em> 같은 기술을 배워요', auto: 2.8 },
     // --- techniques
-    { sec: '기술', n: 1, name: '드리프트', start: () => [150, 151, Math.PI / 2], text: '<b>드리프트</b> · 엑셀을 밟고 <em>핸들을 끝까지!</em> 차 뒤가 미끄러지면 OK',
+    { sec: '기술', n: 1, name: '드리프트', drift: true, start: () => [150, 151, Math.PI / 2], text: '<b>드리프트</b> · 엑셀을 밟고 <em>핸들을 끝까지!</em> 차 뒤가 미끄러지면 OK',
       init(s) { s.acc = 0; circle(150, 170, 24); aim(150, 170); },
       check(s, dt) { const V = v(); const slip = Math.abs(Math.atan2(V.vLat, Math.max(Math.abs(V.vLong), 0.5))); if (slip > 0.15 && V.speed > 3.5) s.acc += dt; bar(s.acc / 2); if (s.acc >= 2) return true; if (dist(150, 170) > 45) return '원에서 벗어났어요! 다시 갈게요'; } },
-    { sec: '기술', n: 2, name: '회전', start: () => [-80, -24, 0], text: '<b>회전</b> · 핸들을 끝까지 꺾고 엑셀! 빙글 <em>한 바퀴</em> 돌아요',
+    { sec: '기술', n: 2, name: '회전', cap: 20, start: () => [-80, -24, 0], text: '<b>회전</b> · 핸들을 끝까지 꺾고 엑셀! 빙글 <em>한 바퀴</em> 돌아요',
       init(s) { s.acc = 0; s.y0 = v().yaw; circle(-80, -16, 12, 0x40c8ff); aim(-80, -16); },
       check(s) { const V = v(); const d = wrapA(V.yaw - s.y0); s.y0 = V.yaw; if (V.speed > 0.8) s.acc += Math.abs(d); bar(s.acc / (Math.PI * 2)); if (s.acc >= Math.PI * 2) return true; if (dist(-80, -16) > 40) return '너무 멀리 갔어요! 다시 갈게요'; } },
     { sec: '기술', n: 3, name: '점프', start: () => [-90, -172, 0], text: '<b>점프</b> · 엑셀을 꾹! 앞에 있는 점프대를 타고 날아올라요',
@@ -108,7 +108,7 @@ export function makeTutorial(ctx) {
     const onKey = (e) => { if (step.keys.includes(e.code)) next(); }; el.addEventListener('pointerdown', next); addEventListener('keydown', onKey);
     spotOff = () => { el.removeEventListener('pointerdown', next); removeEventListener('keydown', onKey); };
   }
-  function setAssist(step) { const V = v(); if (!V) return; V.cap = step && step.cap ? step.cap : 0; V.loopAssist = !!(step && step.loop); }
+  function setAssist(step) { const V = v(); if (!V) return; V.cap = step && step.cap ? step.cap : 0; V.loopAssist = !!(step && step.loop); const dr = !!(step && step.drift); V.driftHelp = dr; V.assist = dr ? false : S.assist !== 'off'; }
   function enter(i, retry = false) {
     clearMarks(); spotClear(); T.i = i; const step = STEPS[i]; T.st = { t: 0, okT: -1 }; bar(0); setAssist(step); ui.dir.classList.add('hidden');
     ui.step.textContent = step.n ? `${step.sec} ${step.n}/${step.sec === '기본' ? NB : NT}${step.name ? ' · ' + step.name : ''}` : step.spot ? '버튼 알아보기' : step.sec;

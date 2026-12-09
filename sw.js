@@ -1,5 +1,5 @@
 // ALL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
-const VERSION = 'alldrive-v26';
+const VERSION = 'alldrive-v28';
 const CORE = ['./', './index.html', './manifest.webmanifest', './main.js', './cars.js', './vehicles2.js', './maps.js', './physics.js', './audio.js', './util.js', './vehicles3.js', './vehicles4.js', './vehicles5.js', './tutorial.js', './net.js', './engine-worklet.js', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

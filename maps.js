@@ -23,6 +23,7 @@ export const SURF = {
 export const MAPS = [
   { id: 'practice', name: '연습장', desc: '끝없이 넓은 평지에 점프대 7개와 360° 루프', tags: ['루프', '점프', '평지'] },
   { id: 'city', name: '메트로 시티', desc: '고층 빌딩 숲, 신호등과 교차로가 있는 도심', tags: ['아스팔트', '건물 충돌', '야경 추천'] },
+  { id: 'stadium', race: true, ground: true, name: '경기장', desc: '관중이 가득한 2km 오벌 트랙 · 급커브 없이 완만한 곡선', tags: ['대결', '관중', '2바퀴'] },
   { id: 'circuit', race: true, name: '그랑프리 서킷', desc: '연석과 그래블, 관중석이 있는 2.6km 레이스 트랙', tags: ['랩 타임', '고속', '연석'] },
   { id: 'mountain', water: true, race: true, name: '숲속 산악도로', desc: '호수를 끼고 도는 와인딩 로드와 가드레일', tags: ['고저차', '숲', '와인딩'] },
   { id: 'desert', race: true, name: '사막 하이웨이', desc: '붉은 메사와 선인장 사이로 뻗은 직선 도로', tags: ['초고속', '모래', '노을 추천'] },
@@ -44,7 +45,8 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 function mat4(x, y, z, ry = 0, sx = 1, sy = sx, sz = sx, rx = 0, rz = 0) { _e.set(rx, ry, rz); _q.setFromEuler(_e); return new THREE.Matrix4().compose(_p.set(x, y, z), _q.clone(), _s.set(sx, sy, sz)); }
 function colorGeo(g, fn) { const p = g.attributes.position; const c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const col = fn(p.getX(i), p.getY(i), p.getZ(i)); c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2]; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; }
 // ------------------------------------------------------------------ 3D grandstand crowd (instanced people, gently swaying, some cheering)
-let DENS = 1; const CROWD_T = { value: 0 };
+let DENS = 1; const CROWD_T = { value: 0 }, CROWD_X = { value: 0.2 }; let crowdPeak = 0;
+export function crowdCheer(a = 1) { crowdPeak = Math.max(crowdPeak, Math.min(1, a)); }
 const SHIRTS = [0xd62828, 0x1d4ed8, 0xe8c547, 0xf2f2f2, 0xeeeeee, 0x1b1b1d, 0x2b2d31, 0x2f7d4f, 0xe07a2e, 0x6c757d, 0x23395b, 0x9a2a2a, 0x8fb8de, 0xc9c3b6, 0xd98aa6];
 const PANTS = [0x232a3d, 0x1b1c1f, 0x4a4f57, 0x6b5a45, 0x2f4a6d, 0x3a3a3a];
 const SKINS = [0xe2b394, 0xd9a27c, 0xc68d68, 0xeac2a4, 0xb97f5c, 0x8d5a3b];
@@ -60,10 +62,11 @@ function crowdGeo() { // ~100 triangles per person
 }
 function crowdMat(vc, jump) {
   const m = std({ color: 0xffffff, roughness: 0.82, vertexColors: !!vc });
-  m.onBeforeCompile = (sh) => { sh.uniforms.uT = CROWD_T; sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  m.onBeforeCompile = (sh) => { sh.uniforms.uT = CROWD_T; sh.uniforms.uX = CROWD_X; sh.vertexShader = 'uniform float uT; uniform float uX;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       float ph = float(gl_InstanceID) * 1.37; float hy = max(transformed.y - 0.85, 0.0);
-      transformed.x += sin(uT * 1.6 + ph) * 0.035 * hy;${jump ? `
-      transformed.y += max(0.0, sin(uT * 7.0 + ph * 2.3)) * 0.12 * step(0.3, sin(uT * 0.5 + ph));` : ''}`); };
+      transformed.x += sin(uT * 1.6 + ph) * (0.03 + 0.05 * uX) * hy;
+      transformed.y += max(0.0, sin(uT * 6.0 + ph * 1.7)) * 0.07 * max(0.0, uX - 0.3);${jump ? `
+      transformed.y += max(0.0, sin(uT * 7.0 + ph * 2.3)) * (0.08 + 0.12 * uX) * step(0.3 - uX * 0.9, sin(uT * 0.5 + ph));` : ''}`); };
   m.customProgramCacheKey = () => 'crowd' + (vc ? 1 : 0) + (jump ? 1 : 0); return m;
 }
 // rows: [{ x, y, z, ax, az, len, face }] (centre of a row, along-row unit vector, facing yaw)
@@ -410,7 +413,7 @@ function buildCircuit(Q) {
   { const rows = []; for (let k = 0; k < 7; k++) for (const dx of [-0.75, 0.6]) rows.push({ x: k * 3 + dx, y: 1 + k * 1.1, z: 0, ax: 0, az: 1, len: len * 0.66, face: -Math.PI / 2 }); addCrowd(gs, rows, 11); }
   const roofS = new THREE.Mesh(new THREE.BoxGeometry(24, 0.4, len * 0.72), std({ color: 0xdedede, metalness: 0.4, roughness: 0.4 })); roofS.position.set(9, 13, 0); roofS.castShadow = true; gs.add(roofS);
   for (let k = -3; k <= 3; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 13, 8), gmMat); c.position.set(20, 6.5, k * len * 0.1); gs.add(c); }
-  const gOff = -pitSide * (hw + 14); gs.position.set(mid.x + mid.nx * gOff, 0, mid.z + mid.nz * gOff); gs.rotation.y = myaw + (pitSide < 0 ? Math.PI : 0); G.add(gs);
+  const gOff = -pitSide * (hw + 14); gs.position.set(mid.x + mid.nx * gOff, 0, mid.z + mid.nz * gOff); gs.rotation.y = myaw + (pitSide < 0 ? Math.PI : 0); G.add(gs); map.crowd = { x: gs.position.x, z: gs.position.z };
   { const nx = -pitSide * mid.nx, nz = -pitSide * mid.nz; map.colliders.add({ t: 'b', x: gs.position.x + nx * 10, z: gs.position.z + nz * 10, hx: 11, hz: len * 0.36, a: Math.atan2(nz, nx), kind: 'concrete' }); }
   // floodlights & trees
   const lk = lampKit(); const fl = [], fll = [], pools = [], treeM = [], pineM = [];
@@ -1263,8 +1266,152 @@ function buildBridges(Q) {
   return map;
 }
 
+// ================================================================== stadium: a wide oval speedway inside a bowl of grandstands (gentle turns only)
+const hexCss = (h) => '#' + h.toString(16).padStart(6, '0');
+let STAD_TEX = null;
+function stadTex() {
+  if (STAD_TEX) return STAD_TEX; const r = rng(31); const T = {};
+  const shirt = () => r() < 0.55 ? hexCss(SHIRTS[(r() * SHIRTS.length) | 0]) : `hsl(${(r() * 360) | 0},${(50 + r() * 40) | 0}%,${(35 + r() * 35) | 0}%)`;
+  const skin = () => hexCss(SKINS[(r() * SKINS.length) | 0]); const hair = () => ['#1b140f', '#2b1d14', '#4a3423', '#0f0f10', '#6b4a2b', '#b8b2a8'][(r() * 6) | 0];
+  // step face seen from the track: the upper bodies of the people sitting on the step below
+  { const c = cv(512, 64), g = c.getContext('2d'); g.fillStyle = '#353a42'; g.fillRect(0, 0, 512, 64);
+    for (let i = 0; i < 32; i++) { const x = i * 16 + 8 + (r() - 0.5) * 4; if (r() < 0.1) { g.fillStyle = '#1f5fb0'; g.fillRect(x - 6, 34, 12, 30); continue; }
+      const sh = shirt(); if (r() < 0.18) { g.strokeStyle = sh; g.lineWidth = 3.5; g.beginPath(); g.moveTo(x - 4, 42); g.lineTo(x - 9, 10 + r() * 6); g.moveTo(x + 4, 42); g.lineTo(x + 9, 10 + r() * 6); g.stroke(); }
+      g.fillStyle = sh; g.beginPath(); g.ellipse(x, 54, 7, 18, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = skin(); g.beginPath(); g.arc(x, 28, 5.2, 0, 6.283); g.fill(); g.fillStyle = r() < 0.2 ? shirt() : hair(); g.beginPath(); g.arc(x, 26.5, 5.4, Math.PI * 1.05, Math.PI * 1.95); g.fill(); }
+    T.riserPeople = tex(c); }
+  // step top seen from above: people at the back, a concrete aisle at the front (canvas top = back edge)
+  { const c = cv(512, 64), g = c.getContext('2d'); g.fillStyle = '#8a8d93'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#2d3138'; g.fillRect(0, 0, 512, 34);
+    for (let i = 0; i < 32; i++) { const x = i * 16 + 8 + (r() - 0.5) * 4; if (r() < 0.1) { g.fillStyle = '#1f5fb0'; g.fillRect(x - 6, 4, 12, 22); continue; } g.fillStyle = shirt(); g.fillRect(x - 7, 8, 14, 22); g.fillStyle = r() < 0.2 ? shirt() : hair(); g.beginPath(); g.arc(x, 16, 5, 0, 6.283); g.fill(); }
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.04 + r() * 0.05})`; g.fillRect(r() * 512, 34 + r() * 30, 2, 2); }
+    T.topPeople = tex(c); }
+  // empty step top: concrete with a row of blue seats along the back
+  { const c = cv(512, 64), g = c.getContext('2d'); g.fillStyle = '#8a8d93'; g.fillRect(0, 0, 512, 64);
+    for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.04 + r() * 0.06})`; g.fillRect(r() * 512, r() * 64, 2, 2); }
+    for (let i = 0; i < 32; i++) { g.fillStyle = '#1f5fb0'; g.fillRect(i * 16 + 2, 4, 12, 20); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(i * 16 + 2, 20, 12, 4); }
+    T.topSeats = tex(c); }
+  // concrete step face
+  { const c = cv(256, 32), g = c.getContext('2d'); g.fillStyle = '#767a81'; g.fillRect(0, 0, 256, 32); for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.05 + r() * 0.06})`; g.fillRect(r() * 256, r() * 32, 2, 2); } g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, 256, 3); T.riser = tex(c); }
+  // advertising boards on the walls
+  { const c = cv(1024, 64), g = c.getContext('2d'); const ads = [['#c8102e', '#fff', 'ALL DRIVE'], ['#0b3d91', '#ffd200', '경기장'], ['#111', '#7CFC00', 'SPEED'], ['#ffd200', '#111', 'RACING'], ['#00897b', '#fff', '달려라!'], ['#ff6f00', '#fff', 'GO GO'], ['#6a1b9a', '#fff', 'ALL DRIVE'], ['#f5f5f5', '#c8102e', 'TURBO']];
+    ads.forEach(([bg, fg, t], i) => { g.fillStyle = bg; g.fillRect(i * 128, 0, 128, 64); g.fillStyle = fg; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, i * 128 + 64, 36, 120); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(i * 128, 0, 128, 6); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(i * 128 + 126, 0, 2, 64); });
+    T.ads = tex(c); }
+  // catch fence (see-through)
+  { const c = cv(64, 128), g = c.getContext('2d'); g.clearRect(0, 0, 64, 128); g.strokeStyle = 'rgba(210,215,222,1)'; g.lineWidth = 1.6; for (let k = -2; k < 6; k++) { g.beginPath(); g.moveTo(0, k * 32); g.lineTo(64, k * 32 + 64); g.stroke(); g.beginPath(); g.moveTo(64, k * 32); g.lineTo(0, k * 32 + 64); g.stroke(); } g.lineWidth = 3; g.beginPath(); g.moveTo(0, 2); g.lineTo(64, 2); g.stroke(); T.fence = tex(c); }
+  // mowed infield
+  { const c = cv(256, 256), g = c.getContext('2d'); g.fillStyle = '#5f9a47'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#4f8a3c'; g.fillRect(128, 0, 128, 256); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '20,40,10' : '200,230,150'},${0.06 + r() * 0.08})`; g.fillRect(r() * 256, r() * 256, 2, 3); } T.infield = tex(c); }
+  // big screen
+  { const c = cv(1024, 384), g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 384); gr.addColorStop(0, '#0b1d3a'); gr.addColorStop(1, '#1b4f9c'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 384);
+    for (let i = 0; i < 32; i++) { g.fillStyle = i % 2 ? '#111' : '#f4f4f4'; g.fillRect(i * 32, 330, 32, 27); g.fillStyle = i % 2 ? '#f4f4f4' : '#111'; g.fillRect(i * 32, 357, 32, 27); }
+    g.fillStyle = '#ffd200'; g.font = 'bold 150px sans-serif'; g.textAlign = 'center'; g.fillText('ALL DRIVE', 512, 190); g.fillStyle = '#fff'; g.font = 'bold 70px sans-serif'; g.fillText('경기장 · STADIUM', 512, 290); g.strokeStyle = '#0a0a0a'; g.lineWidth = 16; g.strokeRect(0, 0, 1024, 384); T.screen = tex(c, { wrap: false }); }
+  return (STAD_TEX = T);
+}
+// a strip between (lateral o0, height y0) and (o1, y1) over path samples i0..i1; u runs along it (metres / vLen), v across 0→1
+function bandGeo(P, i0, i1, every, o0, y0, o1, y1, vLen) {
+  const S = P.S, n = S.length; const pos = [], uv = [], idx = []; const om = (o0 + o1) / 2; let k = 0, d = 0, lx = 0, lz = 0;
+  const js = []; for (let j = i0; j < i1; j += every) js.push(j); js.push(i1);
+  for (const j of js) { const s = S[((j % n) + n) % n]; const mx = s.x + s.nx * om, mz = s.z + s.nz * om; if (k) d += Math.hypot(mx - lx, mz - lz); lx = mx; lz = mz;
+    pos.push(s.x + s.nx * o0, y0, s.z + s.nz * o0, s.x + s.nx * o1, y1, s.z + s.nz * o1); uv.push(d / vLen, 0, d / vLen, 1); if (k) { const q = (k - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } k++; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function buildStadium(Q) {
+  const map = baseMap('stadium'); const G = map.group; const r = rng(91); map.fogDen = 0.0007; const T = stadTex();
+  const A = 120, RAD = 200, hw = 10; // straights 240 m, turns of radius 200 m: never sharp
+  const ctrl = []; const step = 10;
+  for (let x = -A; x < A; x += step) ctrl.push([x, -RAD]);
+  for (let k = 0; k < Math.round(Math.PI * RAD / step); k++) { const t = -Math.PI / 2 + k / Math.round(Math.PI * RAD / step) * Math.PI; ctrl.push([A + RAD * Math.cos(t), RAD * Math.sin(t)]); }
+  for (let x = A; x > -A; x -= step) ctrl.push([x, RAD]);
+  for (let k = 0; k < Math.round(Math.PI * RAD / step); k++) { const t = Math.PI / 2 + k / Math.round(Math.PI * RAD / step) * Math.PI; ctrl.push([-A + RAD * Math.cos(t), RAD * Math.sin(t)]); }
+  const P = buildPath(ctrl, 2, true); const S = P.S, n = S.length;
+  const IN = Math.sign(S[0].nx * -S[0].x + S[0].nz * -S[0].z) || 1, OUT = -IN; // lateral sign towards the infield / the stands
+  const at = (i, lat) => { const s = S[((i % n) + n) % n]; return { x: s.x + s.nx * lat, z: s.z + s.nz * lat, s }; };
+  // ground
+  const gt = TEX.grass(); const gm = std({ map: gt.map.clone(), normalMap: gt.normalMap.clone(), roughness: 0.95 }); gm.map.repeat.set(300, 300); gm.normalMap.repeat.set(300, 300); gm.map.needsUpdate = gm.normalMap.needsUpdate = true;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), gm); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; G.add(ground);
+  { const ri = RAD - hw - 4.5; const sh = new THREE.Shape(); sh.moveTo(-A, -ri); sh.lineTo(A, -ri); sh.absarc(A, 0, ri, -Math.PI / 2, Math.PI / 2, false); sh.lineTo(-A, ri); sh.absarc(-A, 0, ri, Math.PI / 2, Math.PI * 1.5, false);
+    const ig = new THREE.ShapeGeometry(sh, 48); ig.rotateX(Math.PI / 2); const it = T.infield; it.repeat.set(1 / 30, 1 / 30); const im = new THREE.Mesh(ig, std({ map: it, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide })); im.position.y = 0.012; im.receiveShadow = true; G.add(im); }
+  // racing surface, run-off, inner apron
+  const rt = TEX.road('track'); const tm = std({ map: rt.map, normalMap: rt.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const road = new THREE.Mesh(ribbon(P, -hw, hw, 0.025, rt.len), tm); road.receiveShadow = true; G.add(road);
+  const am = TEX.asphalt(); const apronMat = std({ map: am.map, color: 0xb4b6ba, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  { const m = new THREE.Mesh(mergeAll([bandGeo(P, 0, n, 2, OUT * hw, 0.02, OUT * (hw + 7.2), 0.02, 8), bandGeo(P, 0, n, 2, IN * hw, 0.02, IN * (hw + 4.6), 0.02, 8)]), apronMat); m.receiveShadow = true; G.add(m); }
+  { const lm = new THREE.MeshBasicMaterial({ color: 0x1f5fb0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide }); G.add(new THREE.Mesh(bandGeo(P, 0, n, 2, IN * (hw + 0.4), 0.03, IN * (hw + 0.9), 0.03, 8), lm)); }
+  // walls (with colliders): low inner wall keeps everyone off the grass, outer wall with ad boards and a catch fence
+  const innerOff = hw + 4.6, outerOff = hw + 3.4;
+  { const bm = std({ map: barrierTex(), roughness: 0.8, side: THREE.DoubleSide }); const m = new THREE.Mesh(mergeAll([bandGeo(P, 0, n, 2, IN * innerOff, 0, IN * innerOff, 1.0, 8), bandGeo(P, 0, n, 2, IN * innerOff, 1.0, IN * (innerOff + 0.35), 1.0, 8)]), bm); m.castShadow = true; m.receiveShadow = true; G.add(m); }
+  { const wm = std({ map: T.ads, roughness: 0.6, side: THREE.DoubleSide }); const m = new THREE.Mesh(bandGeo(P, 0, n, 2, OUT * outerOff, 0, OUT * outerOff, 1.3, 40), wm); m.castShadow = true; m.receiveShadow = true; G.add(m);
+    const cap = new THREE.Mesh(bandGeo(P, 0, n, 2, OUT * outerOff, 1.3, OUT * (outerOff + 0.4), 1.3, 8), std({ color: 0xd8dadf, roughness: 0.6, side: THREE.DoubleSide })); G.add(cap);
+    const fm = std({ map: T.fence, color: 0xdfe3e8, metalness: 0.5, roughness: 0.5, alphaTest: 0.5, side: THREE.DoubleSide }); const f = new THREE.Mesh(bandGeo(P, 0, n, 1, OUT * (outerOff + 0.2), 1.3, OUT * (outerOff + 0.2), 5.6, 2.2), fm); G.add(f); }
+  for (let i = 0; i < n; i += 3) { const j = Math.min(i + 3, n); for (const [lat, kind] of [[IN * innerOff, 'concrete'], [OUT * outerOff, 'concrete']]) { const a = at(i, lat), b = at(j, lat); map.colliders.add({ t: 's', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.35, kind, e: 0.22 }); } }
+  { const post = new THREE.CylinderGeometry(0.08, 0.1, 5.8, 6); post.translate(0, 2.9, 0); const pm = []; for (let i = 0; i < n; i += 6) { const p = at(i, OUT * (outerOff + 0.25)); pm.push(mat4(p.x, 0, p.z)); } G.add(instanced(post, std({ color: 0x9aa1a8, metalness: 0.6, roughness: 0.4 }), pm, false)); }
+  // grandstands all the way round: K steps, the front NEAR steps hold 3D people near the camera, painted people further away
+  const K = 14, D = 2.0, H = 0.9, Y0 = 2.6, NEAR = 4, F0 = hw + 7.2; const yk = (k) => Y0 + k * H, of = (k) => F0 + k * D;
+  const backOff = of(K), yTop = yk(K - 1) + 2.2;
+  { const plainTop = std({ map: T.topSeats, roughness: 0.85, side: THREE.DoubleSide }), pplTop = std({ map: T.topPeople, roughness: 0.9, side: THREE.DoubleSide }), plainRis = std({ map: T.riser, roughness: 0.9, side: THREE.DoubleSide }), pplRis = std({ map: T.riserPeople, roughness: 0.9, side: THREE.DoubleSide });
+    const tops0 = [], tops1 = [], ris0 = [], ris1 = [];
+    for (let k = 0; k < K; k++) { (k < NEAR ? tops0 : tops1).push(bandGeo(P, 0, n, 2, OUT * of(k), yk(k), OUT * of(k + 1), yk(k), 10));
+      if (k === 0) ris0.push(bandGeo(P, 0, n, 2, OUT * of(0), 0, OUT * of(0), Y0, 12)); else (k <= NEAR ? ris0 : ris1).push(bandGeo(P, 0, n, 2, OUT * of(k), yk(k - 1), OUT * of(k), yk(k), 10)); }
+    ris0.push(bandGeo(P, 0, n, 2, OUT * backOff, yk(K - 1), OUT * backOff, yTop, 12));
+    for (const [list, mat] of [[tops0, plainTop], [tops1, pplTop], [ris0, plainRis], [ris1, pplRis]]) { const m = new THREE.Mesh(mergeAll(list), mat); m.castShadow = true; m.receiveShadow = true; G.add(m); }
+    const pod = new THREE.Mesh(bandGeo(P, 0, n, 2, OUT * (of(0) - 0.02), 0.5, OUT * (of(0) - 0.02), 1.7, 30), std({ map: T.ads, roughness: 0.6, emissive: 0xffffff, emissiveMap: T.ads, emissiveIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide })); G.add(pod);
+    // roof ring, its supports and the light strip under its edge
+    const roofMat = std({ color: 0xe9ebee, metalness: 0.35, roughness: 0.45, side: THREE.DoubleSide }); const roof = new THREE.Mesh(bandGeo(P, 0, n, 2, OUT * (backOff + 0.6), yTop + 3.6, OUT * (backOff - 12), yTop + 2.4, 12), roofMat); roof.castShadow = true; roof.receiveShadow = true; G.add(roof);
+    const lightMat = std({ color: 0xf4f6f8, emissive: 0xfff6e0, emissiveIntensity: 0 }); map.nightMats.push({ m: lightMat, day: 0, sunset: 0.9, night: 3 }); G.add(new THREE.Mesh(bandGeo(P, 0, n, 2, OUT * (backOff - 11.6), yTop + 2.2, OUT * (backOff - 11.6), yTop + 2.5, 6), lightMat));
+    const col = new THREE.CylinderGeometry(0.28, 0.32, yTop + 3.7 - yk(K - 1), 8); col.translate(0, (yTop + 3.7 - yk(K - 1)) / 2, 0); const cm = []; for (let i = 0; i < n; i += 12) { const p = at(i, OUT * (backOff - 0.3)); cm.push(mat4(p.x, yk(K - 1), p.z)); } G.add(instanced(col, std({ color: 0xcfd3d8, metalness: 0.5, roughness: 0.4 }), cm));
+    // flags along the top
+    const pole = new THREE.CylinderGeometry(0.06, 0.06, 6, 6); pole.translate(0, 3, 0); const flag = new THREE.PlaneGeometry(2.2, 1.3); flag.translate(1.1, 5.2, 0); const pM = [], fM = [];
+    for (let i = 0; i < n; i += 36) { const p = at(i, OUT * (backOff + 0.9)); const s = p.s; const ry = Math.atan2(s.tx, s.tz); pM.push(mat4(p.x, yTop + 3.6, p.z)); fM.push(mat4(p.x, yTop + 3.6, p.z, ry + Math.PI / 2)); }
+    G.add(instanced(pole, std({ color: 0xdddddd, metalness: 0.6, roughness: 0.4 }), pM, false)); const fl = instanced(flag, std({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }), fM, false); const cc = new THREE.Color(); for (let i = 0; i < fM.length; i++) fl.setColorAt(i, cc.setHex([0xc8102e, 0xffd200, 0x0b3d91, 0x00a651, 0xff6f00, 0xffffff][i % 6])); fl.instanceColor.needsUpdate = true; G.add(fl);
+    // press boxes above the main straight
+    const win = cv(256, 64); { const g = win.getContext('2d'); g.fillStyle = '#2b3440'; g.fillRect(0, 0, 256, 64); for (let i = 0; i < 8; i++) { const gr = g.createLinearGradient(0, 8, 0, 56); gr.addColorStop(0, '#9fc6e8'); gr.addColorStop(1, '#3d6585'); g.fillStyle = gr; g.fillRect(i * 32 + 3, 10, 26, 44); } }
+    const wt = tex(win); const boxMat = std({ map: wt, roughness: 0.25, metalness: 0.3, emissive: 0xffe9b0, emissiveMap: wt, emissiveIntensity: 0 }); map.nightMats.push({ m: boxMat, day: 0, sunset: 0.5, night: 1.4 });
+    G.add(new THREE.Mesh(bandGeo(P, 25, 95, 2, OUT * (backOff - 0.05), yTop - 2.2, OUT * (backOff - 0.05), yTop + 2.3, 8), boxMat)); }
+  // 3D crowd in segments; far away each segment swaps to painted people
+  { const pplTop = std({ map: T.topPeople, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }), pplRis = std({ map: T.riserPeople, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+    const SEG = 25; let seed = 5;
+    for (let i0 = 0; i0 < n; i0 += SEG) { const i1 = Math.min(n, i0 + SEG); const rows = [];
+      for (let k = 0; k < NEAR; k++) for (let j = i0; j < i1; j += 5) { const j1 = Math.min(i1, j + 5); const off = OUT * (of(k) + 1.2); const a = at(j, off), b = at(j1, off); const len = Math.hypot(b.x - a.x, b.z - a.z); if (len < 1) continue; const m = at((j + j1) >> 1, off).s;
+        rows.push({ x: (a.x + b.x) / 2, y: yk(k), z: (a.z + b.z) / 2, ax: (b.x - a.x) / len, az: (b.z - a.z) / len, len, face: Math.atan2(IN * m.nx, IN * m.nz) }); }
+      const c = at((i0 + i1) >> 1, OUT * of(2)); const lod = new THREE.LOD(); lod.position.set(c.x, 0, c.z);
+      const near = new THREE.Group(); const nIn = new THREE.Group(); nIn.position.set(-c.x, 0, -c.z); addCrowd(nIn, rows, seed++); near.add(nIn);
+      const geos = []; for (let k = 0; k < NEAR; k++) { geos.push(bandGeo(P, i0, i1, 2, OUT * of(k), yk(k) + 0.03, OUT * of(k + 1), yk(k) + 0.03, 10)); geos.push(bandGeo(P, i0, i1, 2, OUT * (of(k + 1) - 0.03), yk(k), OUT * (of(k + 1) - 0.03), yk(k + 1), 10)); }
+      const far = new THREE.Group(); const tops = new THREE.Mesh(mergeAll(geos.filter((_, q) => q % 2 === 0)), pplTop), rises = new THREE.Mesh(mergeAll(geos.filter((_, q) => q % 2 === 1)), pplRis); for (const m of [tops, rises]) { m.position.set(-c.x, 0, -c.z); m.receiveShadow = true; far.add(m); }
+      lod.addLevel(near, 0); lod.addLevel(far, 150); G.add(lod); } }
+  // big screen in the infield, facing both straights
+  { const g = new THREE.Group(); const frame = std({ color: 0x1c1f24, metalness: 0.5, roughness: 0.5 }); const scr = std({ map: T.screen, emissive: 0xffffff, emissiveMap: T.screen, emissiveIntensity: 0.55, roughness: 0.4 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(36, 14, 1.4), frame); box.position.y = 14; box.castShadow = true; g.add(box);
+    for (const s of [1, -1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(34.6, 12.8), scr); p.position.set(0, 14, s * 0.72); if (s < 0) p.rotation.y = Math.PI; g.add(p); const leg = new THREE.Mesh(new THREE.BoxGeometry(1.2, 8, 1.2), frame); leg.position.set(s * 10, 3.5, 0); leg.castShadow = true; g.add(leg); }
+    map.nightMats.push({ m: scr, day: 0.55, sunset: 0.8, night: 1.1 }); G.add(g); }
+  // start / finish gantry halfway down the main straight
+  const sfI = Math.round(A / (P.len / n)); const sf = S[sfI]; const yaw = Math.atan2(sf.tx, sf.tz); const w = hw * 2;
+  { const chk = new THREE.Mesh(new THREE.PlaneGeometry(w, 2), std({ map: TEX.checker(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); chk.rotation.set(-Math.PI / 2, 0, -yaw + Math.PI / 2); chk.position.set(sf.x, 0.045, sf.z); G.add(chk); }
+  const gantry = new THREE.Group(); const gmMat = std({ color: 0x2b2f36, metalness: 0.6, roughness: 0.4 });
+  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9, 0.6), gmMat); p.position.set(s * (hw + 2), 4.5, 0); p.castShadow = true; gantry.add(p); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(w + 5, 1.8, 0.8), gmMat); beam.position.y = 9; beam.castShadow = true; gantry.add(beam);
+  const banner = cv(512, 64); { const bx = banner.getContext('2d'); bx.fillStyle = '#0b3d91'; bx.fillRect(0, 0, 512, 64); bx.fillStyle = '#ffd200'; bx.font = 'bold 38px sans-serif'; bx.textAlign = 'center'; bx.fillText('ALL DRIVE 경기장  ·  START / FINISH', 256, 46, 500); }
+  const bt = tex(banner, { wrap: false }); const bmesh = new THREE.Mesh(new THREE.PlaneGeometry(w + 4.6, 1.5), std({ map: bt, emissive: 0xffffff, emissiveMap: bt, emissiveIntensity: 0.25 })); bmesh.position.set(0, 9, -0.41); bmesh.rotation.y = Math.PI; gantry.add(bmesh); const bm2 = bmesh.clone(); bm2.position.z = 0.41; bm2.rotation.y = 0; gantry.add(bm2);
+  const startLights = []; for (let k = 0; k < 5; k++) { const lm = std({ color: 0x220000, emissive: 0xff1a1a, emissiveIntensity: 0 }); const l = new THREE.Mesh(new THREE.CircleGeometry(0.24, 16), lm); l.position.set(-2 + k, 8.3, -0.42); l.rotation.y = Math.PI; gantry.add(l); startLights.push(lm); }
+  gantry.position.set(sf.x, 0, sf.z); gantry.rotation.y = yaw; G.add(gantry);
+  for (const s of [-1, 1]) map.colliders.add({ t: 'c', x: sf.x + sf.nx * s * (hw + 2), z: sf.z + sf.nz * s * (hw + 2), r: 0.45, kind: 'metal', e: 0.2 });
+  // night: light pools on the track
+  { const pools = []; for (let i = 0; i < n; i += 30) for (const lat of [-hw * 0.45, hw * 0.45]) { const p = at(i, lat); pools.push(mat4(p.x, 0.06, p.z, 0, 30, 1, 30)); }
+    const pg = new THREE.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2); const poolMat = new THREE.MeshBasicMaterial({ map: TEX.pool(), color: 0xc8d8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.45 }); const pm = instanced(pg, poolMat, pools, false); map.nightObjs.push({ obj: pm }); G.add(pm); }
+  hills(G, r, 1150, 0x6f8aa3, false, undefined, undefined, 0.7);
+  map.surface = (x, z) => { const nr = P.nearest(x, z, 2); if (!nr) return SURF.grass; if (nr.dist < hw) return SURF.asphalt; if (Math.sign(nr.lat) === OUT) return SURF.concrete; return nr.dist < innerOff + 0.5 ? SURF.concrete : SURF.grass; };
+  map.height = () => 0;
+  const sp = at(sfI - 30, OUT * 3); map.spawn = { x: sp.x, z: sp.z, yaw: Math.atan2(sp.s.tx, sp.s.tz) };
+  map.track = { P, sfI, hw }; map.raceLaps = 2; map.startLights = startLights; map.mini = { kind: 'path', S }; map.crowd = { all: true }; map.floodlit = true;
+  return map;
+}
+
 export function buildMap(id, Q) {
+  const map = buildMap0(id, Q); const u = map.update; // every map ticks the crowd shader (sway, jumping when excited)
+  map.update = (dt, t) => { CROWD_T.value = t; crowdPeak = Math.max(0, crowdPeak - dt * 0.16); CROWD_X.value += (0.2 + crowdPeak * 0.8 - CROWD_X.value) * Math.min(1, dt * 4); if (u) u(dt, t); };
+  return map;
+}
+function buildMap0(id, Q) {
   TREE_SHADOW = Q.treeShadow !== false; DENS = Q.density ?? 1;
+  if (id === 'stadium') return buildStadium(Q);
   if (id === 'city') return buildCity(Q);
   if (id === 'circuit') return buildCircuit(Q);
   if (id === 'airport') return buildAirport(Q);

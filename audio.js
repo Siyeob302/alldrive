@@ -254,3 +254,77 @@ AudioFX.prototype.bell = function () { if (!this.ctx) return; const c = this.ctx
 AudioFX.prototype.airbrake = function () { if (!this.ctx) return; this.burst(0.7, 6000, 2500, 'highpass', 0.18, 0.7); };
 AudioFX.prototype.setUnder = function (on) { if (!this.ctx || !this.uwF) return; this.uwF.frequency.setTargetAtTime(on ? 650 : 22000, this.ctx.currentTime, 0.08); };
 AudioFX.prototype.ping = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [d, g0] of [[0, 0.22], [0.9, 0.08], [1.8, 0.03]]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(1480, t + d); o.frequency.exponentialRampToValueAtTime(1320, t + d + 0.9); const g = c.createGain(); g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(g0, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 1.1); o.connect(g).connect(this.fx); o.start(t + d); o.stop(t + d + 1.2); } };
+
+// ---- stadium crowd: babble of many voices, applause and cheers, rendered once offline (off the main thread) and looped
+const VOWELS = [[730, 1090], [270, 2290], [300, 870], [530, 1840], [570, 840], [440, 1020], [660, 1720], [390, 1990]];
+function crowdRender(sec, sr, build) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return Promise.resolve(null);
+  let oc; try { oc = new OAC(2, Math.floor(sr * sec), sr); } catch (_) { return Promise.resolve(null); }
+  build(oc); return new Promise((res) => { const p = oc.startRendering(); if (p && p.then) p.then(res, () => res(null)); else oc.oncomplete = (e) => res(e.renderedBuffer); });
+}
+function crowdVoices(oc, opt) { // opt: { n, sec, f0: [lo, hi], gain, rnd, shout }
+  const { n, sec, rnd } = opt; const sr = oc.sampleRate; const noise = oc.createBuffer(1, sr * 2, sr); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
+  const bus = oc.createGain(); bus.gain.value = opt.gain;
+  // a short diffuse reverb so the voices sound far away in a big bowl
+  const irL = Math.floor(sr * 1.4); const ir = oc.createBuffer(2, irL, sr); for (let ch = 0; ch < 2; ch++) { const a = ir.getChannelData(ch); for (let i = 0; i < irL; i++) a[i] = (rnd() * 2 - 1) * Math.pow(1 - i / irL, 3) * (i < sr * 0.012 ? 0.2 : 1); }
+  const conv = oc.createConvolver(); conv.buffer = ir; const wet = oc.createGain(); wet.gain.value = opt.wet ?? 0.55; const dry = oc.createGain(); dry.gain.value = 0.5; const lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = opt.lp || 2600;
+  bus.connect(lp); lp.connect(dry).connect(oc.destination); lp.connect(conv).connect(wet).connect(oc.destination);
+  for (let v = 0; v < n; v++) {
+    const f0 = opt.f0[0] + rnd() * (opt.f0[1] - opt.f0[0]); const osc = oc.createOscillator(); osc.type = 'sawtooth'; const og = oc.createGain(); og.gain.value = 0.55;
+    const ns = oc.createBufferSource(); ns.buffer = noise; ns.loop = true; const ng = oc.createGain(); ng.gain.value = opt.shout ? 0.5 : 0.35;
+    const f1 = oc.createBiquadFilter(), f2 = oc.createBiquadFilter(); f1.type = f2.type = 'bandpass'; f1.Q.value = 6; f2.Q.value = 9;
+    const env = oc.createGain(); env.gain.value = 0; const pan = oc.createStereoPanner ? oc.createStereoPanner() : null; if (pan) pan.pan.value = rnd() * 1.8 - 0.9;
+    osc.connect(og); ns.connect(ng); og.connect(f1); ng.connect(f1); og.connect(f2); ng.connect(f2); const mix = oc.createGain(); mix.gain.value = 1; f1.connect(mix); f2.connect(mix); mix.connect(env); (pan ? env.connect(pan) : env).connect(bus);
+    let t = rnd() * 0.6; const lvl = 0.35 + rnd() * 0.65;
+    while (t < sec) {
+      if (opt.shout) { // one long "woo/yeah": rises, holds, falls
+        const len = 0.8 + rnd() * 1.6, vw = VOWELS[[0, 2, 4, 6][(rnd() * 4) | 0]]; f1.frequency.setValueAtTime(vw[0], t); f2.frequency.setValueAtTime(vw[1], t);
+        osc.frequency.setValueAtTime(f0 * 0.8, t); osc.frequency.linearRampToValueAtTime(f0 * (1.25 + rnd() * 0.3), t + len * 0.4); osc.frequency.linearRampToValueAtTime(f0 * 0.9, t + len);
+        env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lvl, t + 0.12); env.gain.setValueAtTime(lvl * 0.85, t + len * 0.7); env.gain.linearRampToValueAtTime(0, t + len); t += len + 0.1 + rnd() * 0.5; continue;
+      }
+      const talk = 0.8 + rnd() * 2.4; const t1 = Math.min(sec, t + talk);
+      while (t < t1) { const syl = 0.11 + rnd() * 0.2; const vw = VOWELS[(rnd() * VOWELS.length) | 0];
+        f1.frequency.setTargetAtTime(vw[0], t, 0.025); f2.frequency.setTargetAtTime(vw[1], t, 0.025); osc.frequency.setTargetAtTime(f0 * (0.85 + rnd() * 0.35), t, 0.05);
+        env.gain.setTargetAtTime(lvl * (0.5 + rnd() * 0.5), t, 0.02); env.gain.setTargetAtTime(lvl * 0.12, t + syl * 0.65, 0.03); t += syl; }
+      env.gain.setTargetAtTime(0, t, 0.05); t += 0.25 + rnd() * 1.2;
+    }
+    osc.start(0); ns.start(0, rnd() * 1.9);
+  }
+}
+function claps(sec, sr, rnd, n) { // dense applause built from short filtered noise bursts
+  const N = Math.floor(sec * sr); const L = new Float32Array(N), R = new Float32Array(N); const tl = Math.floor(sr * 0.03); const T = [];
+  for (let k = 0; k < 12; k++) { const a = new Float32Array(tl); const fc = 900 + rnd() * 1700, q = 2 + rnd() * 3; const w = 2 * Math.PI * fc / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al; const b0 = al / a0, b2 = -al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0; let x1 = 0, x2 = 0, y1 = 0, y2 = 0; const tau = sr * (0.004 + rnd() * 0.006);
+    for (let i = 0; i < tl; i++) { const x = (rnd() * 2 - 1) * Math.exp(-i / tau) * Math.min(1, i / (sr * 0.0006)); const y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; a[i] = y * 0.7 + x * 0.3; } T.push(a); }
+  for (let c = 0; c < n; c++) { const per = 0.2 + rnd() * 0.13, tpl = T[(rnd() * T.length) | 0], g = 0.25 + rnd() * 0.75, p = rnd(), gl = g * Math.sqrt(1 - p), gr = g * Math.sqrt(p); let t = rnd() * per;
+    while (t < sec) { const i0 = Math.floor(t * sr); for (let i = 0; i < tl; i++) { const j = (i0 + i) % N; L[j] += tpl[i] * gl; R[j] += tpl[i] * gr; } t += per * (0.9 + rnd() * 0.2); } }
+  let mx = 0, e = 0; for (let i = 0; i < N; i++) { mx = Math.max(mx, Math.abs(L[i]), Math.abs(R[i])); e += L[i] * L[i] + R[i] * R[i]; } const k = Math.min(0.9 / (mx || 1), 0.14 / Math.max(1e-6, Math.sqrt(e / (2 * N)))); for (let i = 0; i < N; i++) { L[i] *= k; R[i] *= k; } return [L, R];
+}
+function norm(buf, rms, peak) { if (!buf) return; let e = 0, mx = 0, n = 0; for (let ch = 0; ch < buf.numberOfChannels; ch++) { const a = buf.getChannelData(ch); for (let i = 0; i < a.length; i++) { const v = a[i]; e += v * v; if (v > mx) mx = v; else if (-v > mx) mx = -v; } n += a.length; }
+  const k = Math.min(rms / Math.max(1e-6, Math.sqrt(e / n)), peak / Math.max(1e-6, mx)); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const a = buf.getChannelData(ch); for (let i = 0; i < a.length; i++) a[i] *= k; } }
+AudioFX.prototype.crowdPrep = function () {
+  if (!this.ctx || this._crowdP) return this._crowdP; let seed = 1234567; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; const sr = 24000, c = this.ctx;
+  const loopify = (buf, sec) => { if (!buf) return null; const n = Math.floor(sec * sr), x = Math.floor(0.6 * sr); const out = c.createBuffer(2, n, sr); for (let ch = 0; ch < 2; ch++) { const a = buf.getChannelData(ch), o = out.getChannelData(ch); for (let i = 0; i < n; i++) o[i] = a[i]; for (let i = 0; i < x; i++) { const k = i / x; o[i] = a[i] * k + a[n + i] * (1 - k); } } return out; };
+  const [cL, cR] = claps(6, sr, rnd, 140); // done now, while the loading screen is up
+  this._crowdP = Promise.all([
+    crowdRender(9.6, sr, (oc) => crowdVoices(oc, { n: 18, sec: 9.6, f0: [95, 230], gain: 0.22, rnd })).then(b => loopify(b, 9)),
+    crowdRender(4.5, sr, (oc) => { crowdVoices(oc, { n: 26, sec: 3.2, f0: [170, 330], gain: 0.2, rnd, shout: true, lp: 3200, wet: 0.7 }); }),
+  ]).then(([murmur, cheer]) => { norm(murmur, 0.09, 0.8); norm(cheer, 0.2, 0.92); const ap = c.createBuffer(2, cL.length, sr); ap.getChannelData(0).set(cL); ap.getChannelData(1).set(cR); this.crowdBuf = { murmur, cheer, ap }; return this.crowdBuf; }).catch(() => null);
+  return this._crowdP;
+};
+AudioFX.prototype.crowdOn = function (on) {
+  if (!this.ctx) return; const c = this.ctx, t = c.currentTime; this._crowdWant = !!on;
+  if (!on) { const cr = this.crowd; if (!cr) return; this.crowd = null; cr.bus.gain.setTargetAtTime(0, t, 0.25); setTimeout(() => { for (const s of cr.src) try { s.stop(); } catch (_) { } try { cr.bus.disconnect(); } catch (_) { } }, 1500); return; }
+  if (this.crowd) return; this.crowdPrep().then((B) => {
+    if (!B || !this._crowdWant || this.crowd) return; const t0 = c.currentTime; const bus = c.createGain(); bus.gain.value = 0; bus.connect(this.cabin);
+    const loop = (buf, g0) => { if (!buf) return null; const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const g = c.createGain(); g.gain.value = g0; s.connect(g).connect(bus); s.start(t0 + 0.05, Math.random() * buf.duration * 0.9); return { s, g }; };
+    const mu = loop(B.murmur, 0.9), ap = loop(B.ap, 0); this.crowd = { bus, mu, ap, src: [mu && mu.s, ap && ap.s].filter(Boolean), lvl: 1 }; bus.gain.setTargetAtTime(0.55 * (this._crowdLvl ?? 1), t0, 0.6);
+  });
+};
+AudioFX.prototype.crowdLevel = function (k) { this._crowdLvl = k; const cr = this.crowd; if (!cr || Math.abs(cr.lvl - k) < 0.02) return; cr.lvl = k; cr.bus.gain.setTargetAtTime(0.55 * k, this.ctx.currentTime, 0.4); };
+AudioFX.prototype.clap = function (a = 0.6, dur = 3) { const cr = this.crowd; if (!cr || !cr.ap) return; const g = cr.ap.g.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(a, t, 0.25); g.setTargetAtTime(0, t + dur, 0.9); };
+AudioFX.prototype.cheer = function (a = 1) {
+  const cr = this.crowd, B = this.crowdBuf; if (!cr || !B) return; const c = this.ctx, t = c.currentTime;
+  if (B.cheer && (!this._cheerT || t - this._cheerT > 1.2)) { this._cheerT = t; const s = c.createBufferSource(); s.buffer = B.cheer; s.playbackRate.value = 0.94 + Math.random() * 0.12; const g = c.createGain(); g.gain.value = 1.1 * a; s.connect(g).connect(cr.bus); s.start(t); }
+  if (cr.mu) { const g = cr.mu.g.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.9 + 0.7 * a, t, 0.15); g.setTargetAtTime(0.9, t + 2.5, 1.2); }
+  this.clap(0.5 + 0.5 * a, 2.5 + a * 2);
+};

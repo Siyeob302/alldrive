@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { deformStatic } from './cars.js';
 import { CARS, buildCar } from './cars.js';
-import { MAPS, buildMap, resetProps, SURF } from './maps.js';
+import { MAPS, buildMap, resetProps, SURF, crowdCheer } from './maps.js';
 import { makeTutorial } from './tutorial.js';
 import { Vehicle, Heli, Plane, Boat, Sub, updateProps } from './physics.js';
 import { EXTRA, buildExtraVehicle } from './vehicles2.js';
@@ -24,10 +24,13 @@ const isMobile = isTouch && Math.min(screen.width, screen.height) < 900;
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 // ------------------------------------------------------------------ settings
-const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3, ...EXTRA5]; const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
+const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3, ...EXTRA5];
+// easy names: what it is called and what kind of vehicle it is, in plain words
+const EASY = {gt: ['스포츠카', '스포츠카'], hyper: ['슈퍼카', '스포츠카'], sedan: ['고급 세단', '승용차'], suv: ['SUV', '승용차'], pickup: ['픽업트럭', '트럭'], hatch: ['작은 승용차', '승용차'], muscle: ['힘센 스포츠카', '스포츠카'], ev: ['전기차', '승용차'], formula: ['경주용 자동차', '경주차'], taxi: ['택시', '승용차'], police: ['경찰차', '특수차'], retro: ['옛날 자동차', '승용차'], van: ['캠핑 밴', '승합차'], ambulance: ['구급차', '특수차'], bus: ['시내버스', '버스'], monster: ['몬스터 트럭', '트럭'], mini: ['꼬마 자동차', '승용차'], minivan: ['가족 승합차', '승합차'], jeep: ['지프', '오프로드차'], rally: ['흙길 경주차', '경주차'], limo: ['리무진', '승용차'], wagon: ['트렁크 큰 차', '승용차'], schoolbus: ['노란 스쿨버스', '버스'], icecream: ['아이스크림 트럭', '트럭'], superbike: ['오토바이', '오토바이'], roadbike: ['자전거', '자전거'], heli: ['헬리콥터', '헬리콥터'], scooter: ['스쿠터', '오토바이'], kart: ['카트', '카트'], dumptruck: ['덤프트럭', '트럭'], plane: ['작은 비행기', '비행기'], excavator: ['포크레인', '공사차'], mixer: ['레미콘 트럭', '트럭'], semi: ['컨테이너 트럭', '트럭'], forklift: ['지게차', '공사차'], firetruck: ['소방차', '특수차'], garbage: ['쓰레기차', '트럭'], tractor: ['트랙터', '농기계'], atv: ['사륜 오토바이', '오토바이'], speedboat: ['모터보트', '배'], jetski: ['수상 오토바이', '배'], submarine: ['잠수함', '잠수함'], cruise: ['큰 유람선', '배'], cargo: ['큰 화물선', '배'], jumbo: ['큰 여객기', '비행기'], airshow: ['전투기', '비행기'], haul: ['거대 덤프트럭', '트럭'], double: ['2층 버스', '버스'], camper: ['캠핑카', '승합차'], academy: ['학원차', '승합차'], kickboard: ['킥보드', '킥보드'], skate: ['스케이트보드', '보드'], golf: ['골프 카트', '카트'], kidcar: ['어린이 자동차', '카트'], drone: ['드론', '드론'], kayak: ['카약', '배']};
+for (const sp of ALL) { const e = EASY[sp.id]; if (e) { sp.name = e[0]; sp.short = e[0]; sp.cls = e[1]; } } const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
 const inCat = (sp, c) => sp.cat === c || !!(sp.tags && sp.tags.includes(c));
 const SEA = (sp) => sp.kind === 'boat' || sp.kind === 'sub'; const WATER_MAPS = new Set(MAPS.filter(m => m.water).map(m => m.id));
-const mapOK = (sp, id) => (sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id)); const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
+const mapOK = (sp, id) => { const m = MAPS.find(x => x.id === id); if (m && m.ground) return RACE_KINDS.has(sp.kind); return sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id); }; /* the stadium is for things that drive on wheels */ const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
 const mapMsg = (sp) => (sp.maps ? `${sp.name}은(는) ${sp.maps.map(id => (MAPS.find(m => m.id === id) || {}).name).join(' · ')}에서만 탈 수 있어요` : '보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요');
 const buildAny = (spec, opt) => (spec.v5 ? buildExtra5(spec, opt) : spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
 const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off' };
@@ -221,6 +224,7 @@ function applyTOD() {
   if (!night) { const u = sky.material.uniforms; u.uGain.value = S.tod === 'sunset' ? 0.85 : 0.62; u.uSat.value = S.tod === 'sunset' ? 1.15 : 1.35; u.turbidity.value = T.turb; u.rayleigh.value = T.ray; u.mieCoefficient.value = T.mie; u.mieDirectionalG.value = T.g; u.sunPosition.value.copy(sunDir); }
   moon.position.copy(sunDir).multiplyScalar(3800);
   sun.color.set(T.sun); sun.intensity = T.sI; hemi.color.set(T.hs); hemi.groundColor.set(T.hg); hemi.intensity = T.hI;
+  if (map && map.floodlit && night) { sun.color.set(0xe8eeff); sun.intensity = 1.5; hemi.color.set(0x7d8db0); hemi.groundColor.set(0x2a2a30); hemi.intensity = 0.6; } // a floodlit stadium stays bright at night
   renderer.toneMappingExposure = T.exp;
   if (map) {
     const fc = map.fog[S.tod]; W.scene.fog = new THREE.FogExp2(fc, map.fogDen * (night ? 1.0 : 0.78)); W.under = false; W.scene.background = null; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false);
@@ -305,6 +309,7 @@ function setupPlayerCar() {
   W.siren = false; W.fare = 0; W.dist = 0; W.wasMoving = false; setupControls(spec.kind);
 }
 function spawnCar() {
+  if (W.spec) { placeCamera(true); return; }
   const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane, sea = v instanceof Boat || v instanceof Sub; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : sea && v instanceof Sub && m.subSpawn ? m.subSpawn : sea && m.waterSpawn ? m.waterSpawn : m.spawn;
   if (W.race && W.race.T && racePlace()) return;
   let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : sea ? 7 : 4.2), back = -(row - 1) * (plane || heli ? 24 : sea ? 14 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
@@ -338,15 +343,15 @@ async function startDrive() {
     W.map.group.traverse(o => { if (o.isMesh && o.receiveShadow === false) o.receiveShadow = true; });
     beacons();
   }
-  if (tagging && R.first === net.id && S.carId !== 'police') { W.tagPrev = S.carId; S.carId = 'police'; net.updateMe(myInfo()); } // the first tagger drives the police car
+  if (tagging && (R.cops || []).includes(net.id) && S.carId !== 'police') { W.tagPrev = S.carId; S.carId = 'police'; net.updateMe(myInfo()); } // police players drive police cars
   let swapped = false; if (!mapOK(curSpec(), S.mapId) || ((racing || tagging) && !raceOK(curSpec()))) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); swapped = true; net.updateMe(myInfo()); }
   W.race = racing ? newRace(R) : null; W.tag = tagging ? newTag(R) : null; W.finStop = false; W.hold = mp && (R.state === 'loading' || (R.state === 'race' && (racing || tagging))); W.coinAcc = 0;
   await step(70, '차량 조립 중…'); setupPlayerCar();
   await step(88, '하늘과 조명 맞추는 중…'); applyQuality(); applyTOD(); spawnCar(); snowPts.visible = !!W.map.snow;
   if (mp) await prebuildRemotes(); // build friends' cars now, not mid-drive
   try { if (renderer.compileAsync) await renderer.compileAsync(W.scene, W.cam); } catch (_) { }
-  audio.setCar(curSpec());
-  await step(100, mp ? (racing || tagging ? '모두 기다리는 중…' : '출발!') : '출발!'); applyTOD(); show('drive'); building = false; if (W.map) W.map.dyn = []; renderCoins(); afterLoad(mp, racing || tagging);
+  audio.setCar(curSpec()); if (W.map.crowd) audio.crowdPrep(); audio.crowdOn(!!W.map.crowd);
+  await step(100, racing || tagging ? '모두 기다리는 중…' : '준비 완료!'); applyTOD(); show('drive'); building = false; if (W.map) W.map.dyn = []; renderCoins(); afterLoad(mp, racing || tagging);
   const heli = W.veh instanceof Heli, plane = W.veh instanceof Plane; const sea = W.veh instanceof Boat ? 1 : W.veh instanceof Sub ? 2 : 0; if (mp && W.hold) { if (swapped) toast(curSpec().name + '(으)로 바꿔 탔어요', 2200); return; } if (swapped) toast('물이 없는 맵이라 ' + curSpec().name + '(으)로 바꿔 탔어요', 2600); else if (sea) toast(sea === 2 ? '조이스틱으로 이동, 잠수 버튼으로 내려가고 상승 버튼으로 올라와요' : '전진을 누르고 핸들로 방향을 잡아요. 해안에 부딪히지 않게!', 3600); else toast(heli ? '로터 회전 중… 잠시 후 상승!' : plane ? '가속을 눌러 출력을 올리고, 시속 110km에서 조이스틱을 아래로 당기면 이륙해요' : W.map.track ? '' : '출발!', heli || plane ? 3600 : 1200); if (W.map.track && !heli && !plane) startLights();
 }
 let beaconMeshes = [];
@@ -427,6 +432,7 @@ W.camUp = new THREE.Vector3(0, 1, 0); const PF = new THREE.Vector3(), PU = new T
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), lookE = new THREE.Euler(), tmpE = new THREE.Euler();
 function lerpAng(a, b, t) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
 function placeCamera(snap, dt = 0.016) {
+  if (W.spec && specCamera(snap, dt)) return;
   const v = W.veh, car = W.car, cam = W.cam; const d = car.dims; const sp = v.speed; const kind = car.kind; const heli = kind === 'heli', two = kind === 'bike' || kind === 'bicycle';
   if (!W.look.drag) { W.look.yaw *= Math.exp(-dt * 2.5); W.look.pitch *= Math.exp(-dt * 2.5); }
   const shake = W.shake; W.shake *= Math.exp(-dt * 6);
@@ -642,10 +648,17 @@ function drawScreen() {
   tex.needsUpdate = true;
 }
 let lapTxt = '', lapTick = 0;
+let crowdAcc = 0, crowdNext = 6; // crowd loudness by distance to the stands, plus little cheers now and then
+function crowdTick(dt) {
+  const cr = W.map && W.map.crowd; if (!cr || !audio.ctx) return; crowdAcc += dt; crowdNext -= dt;
+  if (crowdAcc > 0.25) { crowdAcc = 0; const lvl = cr.all ? 1 : clamp(1 - (Math.hypot(W.veh.x - cr.x, W.veh.z - cr.z) - 40) / 320, 0.05, 1); audio.crowdLevel(lvl); }
+  if (crowdNext <= 0) { crowdNext = 7 + Math.random() * 9; const a = 0.25 + Math.random() * 0.3; audio.clap(a, 1.6 + Math.random() * 1.6); crowdCheer(a); }
+}
+function crowdBoo(a) { if (!W.map || !W.map.crowd) return; audio.cheer(a); crowdCheer(a); }
 function lapUpdate(dt) {
   const L = W.lap; if (!L) return; const P = W.map.track.P; const sfI = W.map.track.sfI; L.t += dt; const nr = P.nearest(W.veh.x, W.veh.z, 1); if (!nr) return; const i = nr.i; const n = P.n;
   if (Math.abs(i - (sfI + n / 2) % n) < 40) L.half = true;
-  if (L.idx >= 0 && L.idx < sfI && i >= sfI && i - L.idx < 30) { if (L.started && L.half) { addCoins(100, '한 바퀴'); L.last = L.t; if (!L.best || L.t < L.best) { L.best = L.t; toast('베스트 랩 ' + fmt(L.t), 2200); } else toast('랩 ' + fmt(L.t), 1800); L.n++; } L.t = 0; L.started = true; L.half = false; }
+  if (L.idx >= 0 && L.idx < sfI && i >= sfI && i - L.idx < 30) { if (L.started && L.half) { addCoins(100, '한 바퀴'); if (W.map.crowd) { audio.cheer(0.8); crowdCheer(0.9); } L.last = L.t; if (!L.best || L.t < L.best) { L.best = L.t; toast('베스트 랩 ' + fmt(L.t), 2200); } else toast('랩 ' + fmt(L.t), 1800); L.n++; } L.t = 0; L.started = true; L.half = false; }
   L.idx = i;
   if (++lapTick % 6 === 0) { const t = `<span>랩</span>${L.started ? fmt(L.t).slice(0, -2) : '--:--.-'} <span>베스트</span>${L.best ? fmt(L.best) : '--:--.---'}`; if (t !== lapTxt) { lapTxt = t; $('lap').innerHTML = t; } }
 }
@@ -706,9 +719,9 @@ function underwater() {
 let fpsAcc = 0, fpsN = 0;
 function driveUpdate(dt) {
   const v = W.veh, map = W.map; W.time += dt; const heli = isHeli();
-  readInput(dt); v.assist = S.assist === 'on'; if (W.finStop && !W.hold) { inp.throttle = 0; inp.brake = Math.max(inp.brake, 0.7); inp.up = false; } if (W.hold) { inp.throttle = 0; inp.brake = 0; inp.handbrake = true; inp.steer = 0; inp.joyX = inp.joyY = 0; inp.up = inp.down = false; }
+  readInput(dt); v.assist = S.assist === 'on' && !v.driftHelp; if (W.finStop && !W.hold) { inp.throttle = 0; inp.brake = Math.max(inp.brake, 0.7); inp.up = false; } if (W.hold) { inp.throttle = 0; inp.brake = 0; inp.handbrake = true; inp.steer = 0; inp.joyX = inp.joyY = 0; inp.up = inp.down = false; }
   if (map.setLoad) map.setLoad(v.x, v.z, v.m || 1500, v.speed || 0, dt);
-  v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
+  if (!W.spec) v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); // a watcher's own (hidden) car stays put if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
   handleEvents(); map.update && map.update(dt, W.time); if (TUT) TUT.update(dt);
   updateCarVisual(dt); updateCarLights(); particlesAndSkids(dt); blobUpdate();
   placeCamera(false, dt); if (REM.size && audio.ctx) { W.cam.getWorldDirection(lisF); lisU.set(0, 1, 0).applyQuaternion(W.cam.quaternion); audio.setListener(W.cam.position, lisF, lisU); } underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
@@ -716,8 +729,8 @@ function driveUpdate(dt) {
   if (W.beaconMat) { const on = S.tod === 'night' && (W.time % 1.4) < 0.25; W.beaconMat.color.setRGB(on ? 1 : 0.3, on ? 0.1 : 0.02, on ? 0.08 : 0.02); }
   if (snowPts.visible) { const p = snowPts.geometry.attributes.position; const a = p.array; const c = W.cam.position; for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (1.4 + (i % 7) * 0.12); a[i] += dt * 0.6; if (a[i + 1] < c.y - 15) a[i + 1] += 40; let dx = a[i] - c.x, dz = a[i + 2] - c.z; if (dx > 40) a[i] -= 80; else if (dx < -40) a[i] += 80; if (dz > 40) a[i + 2] -= 80; else if (dz < -40) a[i + 2] += 80; if (a[i + 1] > c.y + 25) a[i + 1] -= 40; } p.needsUpdate = true; }
   const surf = v.wheels[3] && v.wheels[3].surf ? v.wheels[3].surf.type : 'asphalt'; const air = heli || v instanceof Plane || v instanceof Sub;
-  audio.update({ rpm: v.rpm, thr: v.thr, load: v.load, speed: v.speed, skid: air ? 0 : v.skid, surf: air ? 'asphalt' : surf, boost: v.boost, scrape: v.scrape, fp: S.cam === 'first', horn: inp.horn, siren: !!W.siren }, dt);
-  lapUpdate(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt); raceUpdate(dt); tagUpdate(dt); coinTick(dt);
+  audio.update({ rpm: v.rpm, thr: v.thr, load: v.load, speed: v.speed, skid: air ? 0 : v.skid, surf: air ? 'asphalt' : surf, boost: v.boost, scrape: v.scrape, fp: S.cam === 'first' && !W.spec, horn: inp.horn, siren: !!W.siren }, dt);
+  lapUpdate(dt); crowdTick(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt); raceUpdate(dt); tagUpdate(dt); coinTick(dt);
   if (S.cam === 'first' && W.car.inter) { if (clusterTick % 3 === 0) drawCluster(); if (clusterTick % 20 === 1) drawScreen(); }
   if (W.mirror && S.cam === 'first' && Q().mirror) { W.mirror.n++; if (W.mirror.n % 3 === 0) { const mc = W.mirror.cam; tmpV.copy(W.car.inter.mirrorPos); tmpV.y += 0.02; W.car.root.localToWorld(tmpV); mc.position.copy(tmpV); W.car.root.getWorldQuaternion(tmpQ); mc.quaternion.copy(tmpQ); mc.rotateX(-0.03); W.car.inter.mirrorMesh.visible = false; renderer.setRenderTarget(W.mirror.rt); renderer.render(W.scene, mc); renderer.setRenderTarget(null); W.car.inter.mirrorMesh.visible = true; if (W.car.inter.mirrorMat.map !== W.mirror.rt.texture) { W.car.inter.mirrorMat.map = W.mirror.rt.texture; W.car.inter.mirrorMat.color.set(0xffffff); W.car.inter.mirrorMat.needsUpdate = true; } } }
   if (S.fps === 'on') { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS · ' + Math.round(v.kmh) + 'km/h' + (air ? ' · ' + Math.round(v.alt) + 'm' : '') + (W.under ? ' · 수중' : ''); fpsAcc = 0; fpsN = 0; } }
@@ -729,6 +742,7 @@ function show(m) {
   mode = m; if (m !== 'drive' && W.under) { W.under = false; W.scene.background = null; sky.visible = S.tod !== 'night'; nightDome.visible = stars.visible = moon.visible = S.tod === 'night'; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false); } $('garage').classList.toggle('hidden', m !== 'garage'); $('mapsel').classList.toggle('hidden', m !== 'mapsel'); $('home').classList.toggle('hidden', m !== 'home'); $('lobby').classList.toggle('hidden', m !== 'lobby'); $('loading').classList.toggle('hidden', m !== 'loading'); $('hud').classList.toggle('hidden', m !== 'drive');
   if (m !== 'drive' && m !== 'loading' && audio.ctx) { for (const rm of REM.values()) if (rm.voice) { audio.remoteDrop(rm.voice); rm.voice = null; } W.siren = false; try { audio.update({ rpm: 0, thr: 0, speed: 0, skid: 0, surf: 'asphalt', boost: 0, scrape: 0, fp: false, horn: false, siren: false }, 0.016); } catch (_) { } audio.stopEngine(); }
   if (m !== 'drive' && m !== 'loading' && TUT) TUT.stop();
+  if (m !== 'drive' && m !== 'loading' && audio.ctx) audio.crowdOn(false);
   if (m !== 'drive') { $('raceHud').classList.add('hidden'); $('rMap').classList.add('hidden'); $('cdown').classList.add('hidden'); $('rWait').classList.add('hidden'); }
   if (SHOWM.has(m)) { frameStage(); idlePrebuild(); renderCoins(); if (m === 'garage') { const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
   checkRotate();
@@ -771,7 +785,7 @@ function stepCar(d) { const list = visibleList(); if (!list.length) return; cons
 $('gCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.cat = b.dataset.c; save(); for (const x of $('gCats').children) x.setAttribute('aria-pressed', x === b); const list = visibleList(); renderPick(); if (list.length && !list.find(c => c.id === viewSpec().id)) selectCar(list[0].id); });
 $('gPick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) selectCar(b.dataset.id); });
 function fillGarageUI() {
-  const sp = viewSpec(); $('gCls').textContent = sp.cls; $('gName').textContent = sp.name; $('gDesc').textContent = sp.desc; gPriceUI(sp);
+  const sp = viewSpec(); $('gCls').textContent = '종류 · ' + sp.cls; $('gName').textContent = sp.name; $('gDesc').textContent = '최고 시속 ' + sp.top.toLocaleString() + ' km/h'; gPriceUI(sp); $('gSpecs').classList.add('hidden'); $('gBars').classList.add('hidden');
   const specs = sp.kind === 'boat' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['무게', sp.mass.toLocaleString() + ' kg'], ['추진', sp.drive], ['조작', '전진·후진 · 핸들']] : sp.kind === 'sub' ? [['추진', sp.engine], ['최고속도', sp.top + ' km/h'], ['잠수 깊이', '바다 바닥까지'], ['무게', sp.mass.toLocaleString() + ' kg'], ['조작', '조이스틱 · 상승/잠수']] : sp.kind === 'plane' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['이륙 속도', '약 110 km/h'], ['날개 길이', '11 m'], ['조종', '조이스틱 · 가속/감속']] : sp.kind === 'heli' ? [['엔진', sp.engine], ['최고속도', sp.top + ' km/h'], ['최대이륙중량', sp.mass.toLocaleString() + ' kg'], ['로터', '4엽 메인 + 테일'], ['조종', '조이스틱 · 상승/하강']]
     : sp.kind === 'bicycle' ? [['동력', sp.engine], ['최고속도', '약 ' + sp.top + ' km/h'], ['무게', '자전거 8kg + 라이더'], ['구동', '체인 · 페달'], ['조작', '엑셀 = 페달 밟기']]
       : [['엔진', sp.engine], ['최고출력', sp.hp + ' 마력'], ['최대토크', (sp.torque / 9.807).toFixed(1) + ' kg·m'], [sp.top < 100 ? '구동 방식' : '0→100 km/h', sp.top < 100 ? (sp.tracked ? '무한궤도' : sp.rearSteer ? '뒷바퀴 조향' : sp.drive) : sp.z100 + '초'], ['최고속도', sp.top + ' km/h'], ['구동', DRIVE_KO[sp.drive] || sp.drive], [sp.kind === 'bike' ? '중량' : '공차중량', sp.mass.toLocaleString() + ' kg']];
@@ -793,9 +807,10 @@ $('gGo').onclick = () => {
   show('mapsel'); renderCards();
 };
 $('gBack').onclick = () => { audio.stopEngine(); garage.rev = 0; shopId = null; if (GCTX === 'lobby') { show('lobby'); garageCar(); renderLobby(); } else goHome(); };
-$('msBack').onclick = () => openGarage('single');
+$('msBack').onclick = () => goHome();
 $('msGo').onclick = () => startDrive();
 const ART = {
+  stadium: `<defs><linearGradient id="ast" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f9fe8"/><stop offset="1" stop-color="#d4ecfc"/></linearGradient></defs><rect width="300" height="150" fill="url(#ast)"/><path d="M-10 70 Q150 30 310 70 V104 H-10Z" fill="#3c424b"/>${Array.from({ length: 6 }, (_, j) => Array.from({ length: 60 }, (_, i) => { const x = i * 5.2 - 4 + (j % 2) * 2.6, t = (x - 150) / 160, y = 70 - 40 * (1 - t * t) * 0.5 + j * 5.2 + 3; return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="3.4" height="3.6" fill="${['#d62828', '#f2f2f2', '#1d4ed8', '#e8c547', '#2f7d4f', '#e07a2e', '#8fb8de'][(i * 7 + j * 3) % 7]}"/>`; }).join('')).join('')}<path d="M-10 66 Q150 22 310 66" fill="none" stroke="#eef0f3" stroke-width="5"/><ellipse cx="150" cy="118" rx="168" ry="36" fill="#9a9da3"/><ellipse cx="150" cy="118" rx="156" ry="30" fill="#34373d"/><ellipse cx="150" cy="118" rx="118" ry="16" fill="#5f9a47"/><path d="M118 106 h64 v-24 h-64z" fill="#0b3d91" stroke="#15181d" stroke-width="3"/><text x="150" y="99" font-size="11" font-weight="800" text-anchor="middle" fill="#ffd200" font-family="sans-serif">ALL DRIVE</text><path d="M60 138 l14 -6 M92 141 l14 -4" stroke="#fff" stroke-width="2"/>`,
   bridges: `<defs><linearGradient id="abr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ec5ea"/><stop offset="1" stop-color="#e2f1fb"/></linearGradient></defs><rect width="300" height="150" fill="url(#abr)"/><path d="M0 70 L60 60 L90 150 H0Z" fill="#6f8a5c"/><path d="M300 66 L230 58 L200 150 H300Z" fill="#6f8a5c"/><path d="M60 60 L105 150 H190 L230 58" fill="#8a7d6a"/><path d="M95 140 Q150 128 205 140 V150 H95Z" fill="#1f5a66"/><path d="M60 62 Q145 92 230 60" fill="none" stroke="#7a4f2c" stroke-width="4"/>${Array.from({ length: 12 }, (_, i) => { const x = 66 + i * 14; const y = 62 + 30 * (4 * ((x - 60) / 170) * (1 - (x - 60) / 170)); return `<path d="M${x} ${y} V${y - 14 + Math.abs(x - 145) * 0.15}" stroke="#2a2724" stroke-width="1"/>`; }).join('')}<path d="M60 26 Q145 62 230 24" fill="none" stroke="#2a2724" stroke-width="2"/><path d="M56 62 V22 M64 62 V22 M226 60 V20 M234 60 V20" stroke="#c23a2b" stroke-width="4"/><path d="M52 24 H68 M222 22 H238" stroke="#c23a2b" stroke-width="3"/>`,
   country: `<defs><linearGradient id="acn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c18a"/><stop offset=".6" stop-color="#fbe2b8"/><stop offset="1" stop-color="#e7d3a8"/></linearGradient></defs><rect width="300" height="150" fill="url(#acn)"/><path d="M0 78 Q60 40 120 66 T240 54 T300 62 V150 H0Z" fill="#6b8a55"/><path d="M0 92 Q80 76 160 88 T300 84 V150 H0Z" fill="#86a65e"/>${[0, 1, 2, 3].map(i => `<path d="M${10 + i * 70} ${112 + (i % 2) * 6} l60 -6 l4 20 l-60 6z" fill="#7fae4a" stroke="#c9b98a" stroke-width="2"/><path d="M${18 + i * 70} ${118 + (i % 2) * 6} l46 -4" stroke="#a8d46a" stroke-width="1.5" stroke-dasharray="2 3"/>`).join('')}<g transform="translate(196 70)"><rect x="-22" y="0" width="44" height="16" fill="#efe9dc"/><rect x="-22" y="0" width="44" height="16" fill="none" stroke="#6b4a2e" stroke-width="2"/><path d="M-34 2 Q-26 -2 -20 -12 H20 Q26 -2 34 2 Q22 -4 0 -4 Q-22 -4 -34 2Z" fill="#3b3f45"/><path d="M-18 -12 H18" stroke="#222" stroke-width="3"/></g><path d="M240 40 V96 M232 46 H248" stroke="#777" stroke-width="2.5"/><path d="M60 98 q60 -10 120 -6" stroke="#333" stroke-width="7" fill="none"/><path d="M60 98 q60 -10 120 -6" stroke="#e8b10e" stroke-width="1" fill="none" stroke-dasharray="5 4"/><circle cx="268" cy="102" r="6" fill="#f4f4f2"/><circle cx="280" cy="104" r="6" fill="#f4f4f2"/>`,
   harbor: `<defs><linearGradient id="ahb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2740"/><stop offset=".6" stop-color="#6d7fa0"/><stop offset="1" stop-color="#f0b48a"/></linearGradient></defs><rect width="300" height="150" fill="url(#ahb)"/><rect y="108" width="300" height="42" fill="#1c4e6a"/><path d="M0 108 H180 V150 H0Z" fill="#9b998f"/>${[0, 1, 2, 3, 4, 5].map(i => [0, 1, 2].map(j => `<rect x="${8 + i * 26}" y="${96 - j * 9}" width="24" height="8" fill="${['#c8432b', '#2b6cb0', '#2f855a', '#d69e2e', '#805ad5', '#dd6b20'][(i + j * 2) % 6]}"/>`).join('')).join('')}<path d="M196 108 V30 M214 108 V30 M186 34 H296 M196 52 L214 34" stroke="#c23a2b" stroke-width="4"/><rect x="200" y="24" width="14" height="10" fill="#eee"/><path d="M190 122 H300 V138 H200Z" fill="#1b2a3a"/><rect x="250" y="108" width="20" height="14" fill="#eee"/><rect x="214" y="113" width="30" height="9" fill="#2b6cb0"/><path d="M290 70 v30" stroke="#f4f4f4" stroke-width="5"/><circle cx="290" cy="68" r="3" fill="#ffe9a8"/>`,
@@ -823,12 +838,9 @@ $('todSeg').addEventListener('click', e => { const b = e.target.closest('button'
 // HUD buttons
 $('hReset').onclick = () => { spawnCar(); toast(W.race ? '트랙으로 돌아왔어요' : '다시 출발!', 900); };
 $('hMenu').onclick = openMenu; let paused = false;
-function openMenu() { const mp = net.on; paused = !mp; $('mTitle').textContent = mp ? '메뉴' : '일시정지'; $('mMap').classList.toggle('hidden', mp); $('mGarage').classList.toggle('hidden', mp); $('mReset').textContent = W.race ? '트랙으로 돌아가기' : '다시하기 (수리 + 출발 지점)'; $('mHome').textContent = mp ? '방 나가기 (홈으로)' : '홈으로'; $('menu').classList.remove('hidden'); if (audio.ctx && !mp) audio.ctx.suspend(); }
+function openMenu() { const mp = net.on; paused = !mp; $('mTitle').textContent = mp ? '메뉴' : '일시정지'; $('mHome').textContent = mp ? '방 나가기 (홈으로)' : '홈으로'; $('menu').classList.remove('hidden'); if (audio.ctx && !mp) audio.ctx.suspend(); }
 function closeMenu() { paused = false; $('menu').classList.add('hidden'); if (audio.ctx) audio.ctx.resume(); }
 $('mResume').onclick = closeMenu;
- $('mReset').onclick = () => { closeMenu(); spawnCar(); };
-$('mMap').onclick = () => { GCTX = 'single'; backToShowroom('mapsel'); };
-$('mGarage').onclick = () => { closeMenu(); detachLights(); openGarage('single'); };
 $('mHome').onclick = () => { closeMenu(); if (net.on) leaveRoom(); else { detachLights(); goHome(); } };
 $('camSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setCam(b.dataset.cam); });
 for (const id of ['gSet', 'hSet']) $(id).onclick = () => { syncSettings(); $('settings').classList.remove('hidden'); };
@@ -858,7 +870,7 @@ const REM = new Map(); const DELAY = 110; let netAcc = 0, pingAcc = 0, buildCool
 const NAMES = ['번개', '질주', '드리프트', '터보', '로켓', '썬더', '스피드', '코너'];
 if (!S.netName) { S.netName = NAMES[(Math.random() * NAMES.length) | 0] + (10 + ((Math.random() * 90) | 0)); save(); }
 const TAGCOL = ['#ff5a3c', '#29e0ff', '#ffd23c', '#3ddc84', '#c07cff', '#ff7ad1'];
-let myReady = false; const myInfo = () => ({ name: S.netName, car: S.carId, paint: S.paints[S.carId] ?? 0, ready: myReady });
+let myReady = false; const myInfo = () => ({ name: S.netName, car: S.carId, paint: S.paints[S.carId] ?? 0, ready: myReady, drv: mode === 'drive' });
 const r3 = (x) => Math.round(x * 1000) / 1000, r2 = (x) => Math.round(x * 100) / 100;
 function packState() {
   const v = W.veh, car = W.car, r = car.root; const q = r.quaternion; let f = 0;
@@ -891,24 +903,31 @@ net.onMessage = (from, type, d) => {
   if (type === 'room' || type === 'welcome') { onRoom(net.room); return; }
   if (type === 'rp') { RP.set(from, { p: +d.p || 0, f: d.f ?? null }); if (net.host) PROG.set(from, +d.p || 0); return; }
   if (type === 'ld') { if (net.host) { LOADED.add(from); hostEval(); } return; }
-  if (type === 'fin') { RP.set(from, { p: +d.p || 0, f: +d.ft }); if (net.host) hostFin(from, +d.ft); return; }
+  if (type === 'fin') { RP.set(from, { p: +d.p || 0, f: +d.ft }); if (net.host) hostFin(from, +d.ft); crowdBoo(0.8); return; }
   if (type === 'go') { onGo(+d.in || 3000); return; }
   if (type === 'res') { if (Array.isArray(d.list)) onRes(d.list); return; }
 };
 // ---- room state machine (whoever created the room keeps the clock; nobody gets special buttons)
 const LOADED = new Set(), RES = new Map(), PROG = new Map(), RP = new Map(); let hostStartT = null, hostGoT = null, hostEndT = null, pendingGo = null, lobbyCdT = null;
 const setRoom = (o) => { net.setRoom({ ...net.room, ...o }); onRoom(net.room); };
+const startDelay = (R) => R.mode === 'tag' ? 5.4 : COMP(R) ? 2 : 0.3; // seconds between "everyone ready" and loading (tag: the police roulette plays first)
 function hostEval() {
   if (!net.on || !net.host) return; const R = net.room; const ps = [...net.players.values()];
+  if (R.mode === 'free') { if (R.state !== 'race') setRoom({ state: 'race', starting: 0, round: (R.round || 0) + 1 }); return; } // free rooms: no ready, no countdown, just drive
   if (R.state === 'lobby') {
     const need = COMP(R) ? R.size : 1; const ok = ps.length >= need && ps.every(p => p.ready);
-    if (ok && !hostStartT) { setRoom({ starting: Date.now() }); hostStartT = setTimeout(() => { hostStartT = null; const ps2 = [...net.players.values()]; if (!(ps2.length >= need && ps2.every(p => p.ready))) { setRoom({ starting: 0 }); return; } LOADED.clear(); RES.clear(); PROG.clear(); const extra = net.room.mode === 'tag' ? (() => { const first = ps2[Math.floor(Math.random() * ps2.length)].id; return { it: [first], first, caught: {}, by: {} }; })() : {}; setRoom({ state: 'loading', starting: 0, grid: ps2.map(p => p.id), round: (R.round || 0) + 1, ...extra }); clearTimeout(hostGoT); hostGoT = setTimeout(hostGo, 25000); }, COMP(R) ? 2000 : 300); }
-    else if (!ok && hostStartT) { clearTimeout(hostStartT); hostStartT = null; setRoom({ starting: 0 }); }
+    if (ok && !hostStartT) { const tag = R.mode === 'tag'; setRoom({ starting: Date.now(), roll: tag ? rollTeams(ps.map(p => p.id)) : null });
+      hostStartT = setTimeout(() => { hostStartT = null; const ps2 = [...net.players.values()]; if (!(ps2.length >= need && ps2.every(p => p.ready))) { setRoom({ starting: 0, roll: null }); return; }
+        const roll = net.room.roll; let extra = {};
+        if (net.room.mode === 'tag') { const all = roll ? [...roll.cops, ...roll.thieves, ...roll.spec] : []; if (!roll || all.length !== ps2.length || !ps2.every(p => all.includes(p.id))) { setRoom({ starting: 0, roll: null }); hostEval(); return; } // someone changed: roll again
+          extra = { it: roll.cops, cops: roll.cops, spec: roll.spec, caught: {}, by: {} }; }
+        LOADED.clear(); RES.clear(); PROG.clear(); setRoom({ state: 'loading', starting: 0, grid: ps2.map(p => p.id), round: (R.round || 0) + 1, ...extra }); clearTimeout(hostGoT); hostGoT = setTimeout(hostGo, 25000); }, startDelay(R) * 1000); }
+    else if (!ok && hostStartT) { clearTimeout(hostStartT); hostStartT = null; setRoom({ starting: 0, roll: null }); }
   } else if (R.state === 'loading') { if (ps.length && ps.every(p => LOADED.has(p.id))) hostGo(); }
   else if (R.state === 'race' && R.mode === 'race') { if (ps.length && ps.every(p => RES.has(p.id))) hostFinish(); }
 }
 function hostGo() { clearTimeout(hostGoT); hostGoT = null; if (!net.host || net.room.state !== 'loading') return; const ms = COMP(net.room) ? 3600 : 1000; setRoom({ state: 'race' }); net.send('go', { in: ms }); onGo(ms); }
-function hostFin(id, t) { if (!net.host || net.room.state !== 'race') return; if (!RES.has(id)) RES.set(id, t); if (RES.size === 1 && !hostEndT) hostEndT = setTimeout(hostFinish, 40000); hostEval(); }
+function hostFin(id, t) { if (!net.host || net.room.state !== 'race') return; if (!RES.has(id)) RES.set(id, t); if (RES.size === 1 && !hostEndT) hostEndT = setTimeout(hostFinish, (W.map && W.map.raceLaps > 1) ? 60000 : 40000); hostEval(); }
 function hostFinish() {
   clearTimeout(hostEndT); hostEndT = null; if (!net.host || net.room.state !== 'race') return; if (W.race && !RES.has(net.id)) PROG.set(net.id, W.race.prog);
   const list = [...net.players.values()].map(p => ({ id: p.id, name: p.name, car: p.car, t: RES.has(p.id) ? RES.get(p.id) : null, p: PROG.get(p.id) ?? -1e9 }));
@@ -917,20 +936,21 @@ function hostFinish() {
 }
 function onRoom(R) {
   renderLobby(); if (!net.on) return;
-  if (R.state === 'loading' && Array.isArray(R.grid) && R.grid.includes(net.id) && !building && (mode === 'lobby' || (mode === 'garage' && GCTX === 'lobby')) && W.lastRound !== R.round) { W.lastRound = R.round; startDrive(); }
-  clearInterval(lobbyCdT); if (R.state === 'lobby' && R.starting) { const t0 = performance.now(); const tick = () => { const n = Math.ceil((COMP(R) ? 2 : 0.3) - (performance.now() - t0) / 1000); if (n <= 0 || !net.room.starting) { clearInterval(lobbyCdT); return; } $('lStat').textContent = `${n}초 뒤 출발!`; }; tick(); lobbyCdT = setInterval(tick, 200); }
+  if (R.state === 'loading' && R.mode !== 'free' && Array.isArray(R.grid) && R.grid.includes(net.id) && !building && (mode === 'lobby' || (mode === 'garage' && GCTX === 'lobby')) && W.lastRound !== R.round) { W.lastRound = R.round; startDrive(); }
+  if (R.mode === 'tag' && R.state === 'lobby' && R.starting && R.roll && R.roll.id !== rlShown && mode === 'lobby') showRoulette(R.roll); else if (rlShown && R.state === 'lobby' && !R.starting) hideRoulette(); else if (R.state === 'loading' && rlRoll) revealRoulette();
+  clearInterval(lobbyCdT); if (R.state === 'lobby' && R.starting) { const t0 = performance.now(); const tick = () => { const n = Math.ceil(startDelay(R) - (performance.now() - t0) / 1000); if (n <= 0 || !net.room.starting) { clearInterval(lobbyCdT); return; } $('lStat').textContent = `${n}초 뒤 출발!`; }; tick(); lobbyCdT = setInterval(tick, 200); }
 }
 function afterLoad(mp, racing) {
-  if (!mp) return; renderNetChip(); net.send('ld'); if (net.host) { LOADED.add(net.id); hostEval(); }
+  if (rlRoll) { revealRoulette(); clearTimeout(rlT); rlT = setTimeout(hideRoulette, 1200); } if (!mp) return; renderNetChip(); net.updateMe(myInfo()); if (W.tag && tagSpecs().includes(net.id)) enterSpec('odd'); if (net.room.mode === 'free') { W.hold = false; pendingGo = null; return; } net.send('ld'); if (net.host) { LOADED.add(net.id); hostEval(); }
   if (pendingGo) { const g = pendingGo; pendingGo = null; startCountdown(g); }
   else if (!racing && net.room.state === 'race') { W.hold = false; toast('같이 달려요!', 1400); }
   
 }
-function onGo(ms) { const at = performance.now() + ms - (net.host ? 0 : Math.min(400, (net.ping || 0) / 2)); if (mode !== 'drive' || building) { pendingGo = at; return; } startCountdown(at); }
+function onGo(ms) { if (net.room.mode === 'free') return; const at = performance.now() + ms - (net.host ? 0 : Math.min(400, (net.ping || 0) / 2)); if (mode !== 'drive' || building) { pendingGo = at; return; } startCountdown(at); }
 function startCountdown(at) {
   $('rWait').classList.add('hidden'); if (W.race) W.race.goAt = at; W.hold = true; const el = $('cdown'), b = el.firstElementChild; el.classList.remove('hidden'); let lastN = null;
   const tick = () => { if (mode !== 'drive') { el.classList.add('hidden'); return; } const left = at - performance.now(); const n = Math.ceil(left / 1000);
-    if (left <= 0) { if (lastN !== 0) { lastN = 0; b.textContent = '출발!'; b.className = 'go'; void b.offsetWidth; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; W.hold = false; if (W.race) W.race.t0 = performance.now(); if (W.tag) { W.tag.t0 = performance.now(); if (net.room.first === net.id) { W.hold = true; W.tag.releaseAt = W.tag.t0 + 5000; W.siren = true; } } audioBeep(1); } if (left < -1500) { el.classList.add('hidden'); return; } }
+    if (left <= 0) { if (lastN !== 0) { lastN = 0; b.textContent = '출발!'; b.className = 'go'; crowdBoo(1); void b.offsetWidth; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; W.hold = false; if (W.race) W.race.t0 = performance.now(); if (W.tag) { W.tag.t0 = performance.now(); if (tagCops().includes(net.id)) { W.hold = true; W.tag.releaseAt = W.tag.t0 + 5000; W.siren = true; } } if (W.spec) W.hold = true; audioBeep(1); } if (left < -1500) { el.classList.add('hidden'); return; } }
     else if (n !== lastN && n <= 3) { lastN = n; b.textContent = n; b.className = ''; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; audioBeep(0); }
     requestAnimationFrame(tick); };
   tick();
@@ -941,7 +961,7 @@ function updateRemotes(dt) {
   if (!REM.size) return; buildPendingRemote(dt); const now = performance.now(); const map = W.map; if (!map.dyn) map.dyn = [];
   for (const rm of REM.values()) {
     const car = rm.car; const fresh = rm.buf.length && now - rm.last < 3000; const s1 = rm.buf[rm.buf.length - 1]; const same = fresh && s1[s1.length - 1] === map.id;
-    if (!car || !same) { if (rm.blob) rm.blob.visible = false; if (rm.voice) audio.remoteUpdate(rm.voice, 0, 0, 0, 0, 0, false); if (car && car.root.parent) car.root.parent.remove(car.root); rm.tag.style.display = 'none'; const i = map.dyn.indexOf(rm.coll); if (i >= 0) map.dyn.splice(i, 1); continue; }
+    if (!car || !same || (W.tag && tagOut(rm.id))) { if (rm.blob) rm.blob.visible = false; if (rm.voice) audio.remoteUpdate(rm.voice, 0, 0, 0, 0, 0, false); if (car && car.root.parent) car.root.parent.remove(car.root); rm.tag.style.display = 'none'; const i = map.dyn.indexOf(rm.coll); if (i >= 0) map.dyn.splice(i, 1); continue; }
     if (car.root.parent !== W.scene) { W.scene.add(car.root); neutral(car); if (car.stand) car.stand.visible = false; }
     if (map.dyn.indexOf(rm.coll) < 0) map.dyn.push(rm.coll);
     // interpolate between snapshots (render a little in the past so motion stays smooth)
@@ -974,7 +994,7 @@ function updateRemotes(dt) {
   }
 }
 function netTick(dt) {
-  if (!net.on) return; netAcc += dt; if (netAcc >= 1 / 15) { netAcc = 0; net.send('st', { s: packState() }); }
+  if (!net.on || W.spec) return; netAcc += dt; if (netAcc >= 1 / 15) { netAcc = 0; net.send('st', { s: packState() }); }
   pingAcc += dt; if (pingAcc > 2) { pingAcc = 0; net.pingHost(); renderNetChip(); }
 }
 function renderNetChip() { const el = $('netChip'); if (!net.on || mode !== 'drive' || W.race || W.tag) { el.classList.add('hidden'); return; } el.classList.remove('hidden'); el.textContent = `👥 ${net.players.size}명 · 방 ${net.code}`; }
@@ -1013,7 +1033,7 @@ $('hmGarage').onclick = () => { audioOn(); openGarage('single'); };
 $('hmSet').onclick = () => { syncSettings(); $('settings').classList.remove('hidden'); };
 $('hmName').onclick = () => { $('nmName').value = S.netName; $('nameSheet').classList.remove('hidden'); setTimeout(() => $('nmName').focus(), 50); };
 $('nmSave').onclick = () => { S.netName = ($('nmName').value.trim() || S.netName).slice(0, 12); save(); renderHome(); $('nameSheet').classList.add('hidden'); };
-$('pSingle').onclick = () => { $('playSheet').classList.add('hidden'); openGarage('single'); };
+$('pSingle').onclick = () => { $('playSheet').classList.add('hidden'); GCTX = 'single'; shopId = null; show('mapsel'); garageCar(); renderCards(); }; // straight to the maps with the garage car
 $('pMulti').onclick = () => { net.warm(); $('playSheet').classList.add('hidden'); mpView('mpMenu'); $('mpName').value = S.netName; $('mpSheet').classList.remove('hidden'); };
 // ------------------------------------------------------------------ multi: create / join
 const RACE_MAPS = MAPS.filter(m => m.race).map(m => m.id);
@@ -1024,9 +1044,9 @@ for (const el of document.querySelectorAll('[data-mpback]')) el.onclick = () => 
 $('mpCreate').onclick = () => { mpName(); mpView('mpNew'); renderNew(); };
 $('mpJoin').onclick = () => { mpName(); mpView('mpIn'); $('jCode').value = ''; setTimeout(() => $('jCode').focus(), 60); };
 function renderNew() {
-  const maps = NM.mode === 'race' ? MAPS.filter(m => m.race) : MAPS; if (!NM.map || !maps.find(m => m.id === NM.map)) NM.map = maps[0].id;
+  const maps = MAPS; if (!NM.map || !maps.find(m => m.id === NM.map)) NM.map = maps[0].id; $('nmMaps').parentElement.classList.toggle('hidden', NM.mode === 'race');
   for (const [id, key] of [['nmMode', 'mode'], ['nmSize', 'size'], ['nmTime', 'time'], ['nmTod', 'tod']]) for (const b of $(id).children) b.setAttribute('aria-pressed', String(NM[key]) === b.dataset.v);
-  $('nmTimeRow').classList.toggle('hidden', NM.mode !== 'tag'); $('nmSizeHint').textContent = NM.mode === 'race' ? '정한 인원이 모두 들어오고 준비하면 출발해요' : NM.mode === 'tag' ? '모두 준비하면 시작 · 처음 술래는 경찰차' : '최대 인원 · 늦게 들어와도 같이 달릴 수 있어요';
+  $('nmTimeRow').classList.toggle('hidden', NM.mode !== 'tag'); $('nmSizeHint').textContent = NM.mode === 'race' ? '경기장에서 2바퀴 · 모두 들어오고 준비하면 출발해요' : NM.mode === 'tag' ? '룰렛으로 경찰 반, 도둑 반 · 홀수면 1명 관전' : '최대 인원 · 언제 들어와도 바로 같이 달려요';
   $('nmMaps').innerHTML = maps.map(m => `<button data-id="${m.id}" aria-pressed="${m.id === NM.map}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><span>${m.name}</span></button>`).join('');
 }
 for (const [id, key] of [['nmMode', 'mode'], ['nmSize', 'size'], ['nmTime', 'time'], ['nmTod', 'tod']]) $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; NM[key] = key === 'size' || key === 'time' ? +b.dataset.v : b.dataset.v; renderNew(); });
@@ -1036,7 +1056,7 @@ $('jCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').cl
 const busyMp = (on) => { for (const id of ['nmGo', 'jGo']) $(id).disabled = on; };
 $('nmGo').onclick = async () => {
   busyMp(true); $('nmStat').textContent = '방을 만드는 중…';
-  try { myReady = false; await net.create(myInfo()); net.setRoom({ mode: NM.mode, size: NM.size, laps: 1, time: NM.time, tod: NM.tod, map: NM.map, state: 'lobby', starting: 0, round: 0 }); enterLobby(); }
+  try { myReady = false; await net.create(myInfo()); const free = NM.mode === 'free'; net.setRoom({ mode: NM.mode, size: NM.size, laps: 1, time: NM.time, tod: NM.tod, map: NM.mode === 'race' ? 'stadium' : NM.map, state: free ? 'race' : 'lobby', starting: 0, round: free ? 1 : 0 }); enterLobby(); }
   catch (e) { $('nmStat').textContent = e.message; } busyMp(false);
 };
 $('jGo').onclick = async () => {
@@ -1056,17 +1076,17 @@ function renderLobby() {
   if (!net.on) return; const R = net.room; const ps = [...net.players.values()]; const size = COMP(R) ? R.size || 2 : Math.max(R.size || 2, ps.length); const m = MAPS.find(x => x.id === R.map);
   $('lCode').textContent = net.code; $('lMeta').innerHTML = `<i class="hot">${MODE_NAME[R.mode] || '자유'}</i><i>${m ? m.name : ''}</i>${R.mode === 'tag' ? `<i>${Math.round((R.time || 180) / 60)}분</i>` : ''}<i>${{ day: '낮', sunset: '노을', night: '밤' }[R.tod] || '낮'}</i><i>${ps.length}/${R.size}명</i>`;
   let html = ''; for (let i = 0; i < size; i++) { const p = ps[i]; if (!p) { html += '<div class="slot empty"><span>친구를 기다리는 중…</span></div>'; continue; } const sp = ALL.find(c => c.id === p.car) || ALL[0]; const me = p.id === net.id;
-    html += `<div class="slot${me ? ' me' : ''}"><div class="av" style="background:${TAGCOL[i % TAGCOL.length]}">${esc(p.name).slice(0, 1)}</div><div><b>${esc(p.name)}${me ? ' (나)' : ''}</b><small>${iconSvg(sp)}${esc(sp.name)}</small></div><span class="st${p.ready ? ' ok' : ''}">${p.ready ? '준비 완료' : '고르는 중'}</span></div>`; }
+    html += `<div class="slot${me ? ' me' : ''}"><div class="av" style="background:${TAGCOL[i % TAGCOL.length]}">${esc(p.name).slice(0, 1)}</div><div><b>${esc(p.name)}${me ? ' (나)' : ''}</b><small>${iconSvg(sp)}${esc(sp.name)}</small></div>${R.mode === 'free' ? `<span class="st${p.drv ? ' ok' : ''}">${p.drv ? '달리는 중' : '대기 중'}</span>` : `<span class="st${p.ready ? ' ok' : ''}">${p.ready ? '준비 완료' : '고르는 중'}</span>`}</div>`; }
   $('lSlots').innerHTML = html; $('lCarName').textContent = '차 바꾸기';
   const running = R.state === 'race' || R.state === 'loading'; const rb = $('lReady');
-  if (running && R.mode === 'free') { rb.textContent = '같이 달리기 참가'; rb.classList.remove('on'); }
+  if (R.mode === 'free') { rb.textContent = '출발하기'; rb.classList.add('on'); }
   else if (running) { rb.textContent = '진행 중… 잠시만'; rb.classList.remove('on'); }
   else { rb.textContent = myReady ? '준비 완료 ✓' : '준비하기'; rb.classList.toggle('on', myReady); }
   const st = $('lStat'); if (R.starting && R.state === 'lobby') return;
-  st.textContent = running ? (R.mode === 'free' ? '친구들이 달리는 중이에요 · 참가하면 같이 달려요' : R.mode === 'tag' ? '친구들이 술래잡기 중이에요 · 끝나면 다음 판에 같이 해요' : '친구들이 대결 중이에요 · 끝나면 다음 판에 같이 해요')
+  st.textContent = R.mode === 'free' ? '누르면 바로 출발해요 · 친구는 언제든 들어와서 같이 달려요' : running ? ( R.mode === 'tag' ? '친구들이 술래잡기 중이에요 · 끝나면 다음 판에 같이 해요' : '친구들이 대결 중이에요 · 끝나면 다음 판에 같이 해요')
     : COMP(R) && ps.length < R.size ? `${R.size - ps.length}명 더 들어와야 해요 · 방 번호 ${net.code}를 알려 주세요` : ps.every(p => p.ready) ? '곧 출발해요!' : '모두 준비하면 출발해요';
 }
-$('lReady').onclick = () => { const R = net.room; if (R.state === 'race' && R.mode === 'free') { W.lastRound = R.round; startDrive(); return; } if (R.state !== 'lobby') return; myReady = !myReady; net.updateMe(myInfo()); renderLobby(); hostEval(); };
+$('lReady').onclick = () => { const R = net.room; if (R.mode === 'free') { if (building) return; W.lastRound = R.round; startDrive(); return; } if (R.state !== 'lobby') return; myReady = !myReady; net.updateMe(myInfo()); renderLobby(); hostEval(); };
 $('lCar').onclick = () => { if (myReady) { myReady = false; net.updateMe(myInfo()); } openGarage('lobby'); };
 $('lBack').onclick = () => leaveRoom();
 // ------------------------------------------------------------------ race
@@ -1079,7 +1099,7 @@ function showBig(text, cls, ms) { const el = $('cdown'), b = el.firstElementChil
 async function prebuildRemotes() { for (const rm of REM.values()) if (rm.want && !rm.car) { rm.car = buildAny(rm.spec, { paint: rm.paint, interior: false }); rm.car.root.traverse(o => { if (o.isMesh && !(o.material && o.material.transparent)) o.castShadow = true; }); rm.want = false; rm.car.root.position.set(0, -500, 0); W.scene.add(rm.car.root); await nextFrame(); } }
 function newRace(R) {
   const T = W_TRACK(); const rc = { laps: 1, T, prog: 0, lastA: null, best: 0, fin: false, ftime: null, t0: 0, goAt: 0, placed: false, lastI: 0, sendAcc: 0, hudAcc: 0, mapAcc: 0, mm: null, done: false };
-  if (T) { const n = T.S.length; rc.goal = Math.min(RACE_LEN, T.len - 200); rc.fI = (T.sfI + Math.round(rc.goal / (T.len / n))) % n; rc.deco = raceDeco(T, rc.fI); W.scene.add(rc.deco); }
+  if (T) { const n = T.S.length; const laps = W.map.raceLaps || 1; if (laps > 1) { rc.laps = laps; rc.goal = laps * T.len; rc.fI = T.sfI; } else { rc.goal = Math.min(RACE_LEN, T.len - 200); rc.fI = (T.sfI + Math.round(rc.goal / (T.len / n))) % n; } rc.deco = raceDeco(T, rc.fI, rc.laps); W.scene.add(rc.deco); }
   return rc;
 }
 // a strip lying across the road at sample i, draped over the ground
@@ -1089,15 +1109,14 @@ function roadStrip(T, i, depth, mat, extra) {
   g.computeVertexNormals(); const mesh = new THREE.Mesh(g, mat); mesh.renderOrder = 2; return mesh;
 }
 function checkerTex(c1, c2) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 16; const g = cv.getContext('2d'); for (let x = 0; x < 8; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? c2 : c1; g.fillRect(x * 8, y * 8, 8, 8); } const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; return t; }
-function raceDeco(T, fI) {
-  const grp = new THREE.Group(); grp.name = 'raceDeco';
+function raceDeco(T, fI, laps = 1) {
+  const grp = new THREE.Group(); grp.name = 'raceDeco'; grp.userData.flags = []; if (laps > 1) return grp; // lapped tracks have their own start/finish gantry
   const lineMat = (o) => new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...o });
   grp.add(roadStrip(T, fI, 3.2, lineMat({ color: 0x1fe06a }))); // green finish line
   grp.add(roadStrip(T, T.sfI, 1.2, lineMat({ map: checkerTex('#ffffff', '#16181c') }))); // start line
   // flags beside the finish line, well off the road so nobody hits them
   const s = T.S[fI], pole = new THREE.CylinderGeometry(0.07, 0.07, 4.4, 8), poleMat = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 0.6, roughness: 0.35 });
   const flagMat = new THREE.MeshBasicMaterial({ map: checkerTex('#1fe06a', '#ffffff'), side: THREE.DoubleSide }); const flagGeo = new THREE.PlaneGeometry(1.5, 0.95, 6, 1); flagGeo.translate(0.75, 0, 0);
-  grp.userData.flags = [];
   for (const side of [-1, 1]) for (const along of [-1.6, 1.6]) {
     const lat = side * (T.hw + 3.2); const x = s.x + s.nx * lat + s.tx * along, z = s.z + s.nz * lat + s.tz * along; const y = W.map.height(x, z);
     const p = new THREE.Mesh(pole, poleMat); p.position.set(x, y + 2.2, z); p.castShadow = true; grp.add(p);
@@ -1118,7 +1137,7 @@ function raceUpdate(dt) {
   // progress along the closed track, unwrapped so laps count only when driven the right way round
   const nr = T.P.nearest(v.x, v.z, 2); if (nr && nr.dist < T.hw + 14) { const i = nr.i; const a = ((T.S[i].d - T.S[T.sfI].d) % T.len + T.len) % T.len; if (rc.lastA !== null) { let d = a - rc.lastA; if (d > T.len / 2) d -= T.len; if (d < -T.len / 2) d += T.len; if (Math.abs(d) < 40) rc.prog += d; } rc.lastA = a; if (nr.dist < T.hw + 2) rc.lastI = i; }
   const lapNow = 1;
-  if (!rc.fin && rc.t0 && rc.prog >= rc.goal) { rc.fin = true; rc.ftime = (performance.now() - rc.t0) / 1000; net.send('fin', { ft: rc.ftime, p: rc.prog }); RP.set(net.id, { p: rc.prog, f: rc.ftime }); if (net.host) hostFin(net.id, rc.ftime); W.finStop = true; showBig('끝!', 'go', 1300); clearTimeout(rc.liveT0); rc.liveT0 = setTimeout(showLiveRes, 1300); }
+  if (!rc.fin && rc.t0 && rc.prog >= rc.goal) { rc.fin = true; rc.ftime = (performance.now() - rc.t0) / 1000; net.send('fin', { ft: rc.ftime, p: rc.prog }); RP.set(net.id, { p: rc.prog, f: rc.ftime }); if (net.host) hostFin(net.id, rc.ftime); W.finStop = true; showBig('끝!', 'go', 1300); crowdBoo(1); clearTimeout(rc.liveT0); rc.liveT0 = setTimeout(showLiveRes, 1300); }
   if (rc.deco) { const tt = W.time; for (const fl of rc.deco.userData.flags) fl.f.rotation.y = fl.base + Math.sin(tt * 3.1 + fl.ph) * 0.18; }
   rc.sendAcc += dt; if (rc.sendAcc > 0.25) { rc.sendAcc = 0; net.send('rp', { p: Math.round(rc.prog * 10) / 10, f: rc.ftime }); if (net.host) PROG.set(net.id, rc.prog); }
   rc.hudAcc += dt; if (rc.hudAcc > 0.15) { rc.hudAcc = 0; raceHud(rc, lapNow); }
@@ -1130,13 +1149,13 @@ function standings(rc) {
 }
 function raceHud(rc, lapNow) {
   const hudEl = $('raceHud'); if (hudEl.classList.contains('hidden')) { hudEl.classList.remove('hidden'); $('rMap').classList.remove('hidden'); renderNetChip(); }
-  const rows = standings(rc); const pos = rows.findIndex(r => r.me) + 1; $('rPos').textContent = pos || '-'; $('rOf').textContent = '/' + rows.length + '등';
-  $('rLap').textContent = rc.fin ? '완주!' : `결승까지 ${fmtDist(rc.goal - Math.max(0, rc.prog))}`; const t = rc.fin ? rc.ftime : rc.t0 ? (performance.now() - rc.t0) / 1000 : 0; $('rTime').textContent = fmt(t).slice(0, -2);
+  const rows = standings(rc); const pos = rows.findIndex(r => r.me) + 1; if (rc.t0 && !rc.fin && rc.lastPos && pos && pos < rc.lastPos) crowdBoo(0.45); rc.lastPos = pos; $('rPos').textContent = pos || '-'; $('rOf').textContent = '/' + rows.length + '등';
+  $('rLap').textContent = rc.fin ? '완주!' : rc.laps > 1 ? `${clamp(Math.floor(Math.max(0, rc.prog) / rc.T.len) + 1, 1, rc.laps)}/${rc.laps}바퀴 · 남은 ${fmtDist(rc.goal - Math.max(0, rc.prog))}` : `결승까지 ${fmtDist(rc.goal - Math.max(0, rc.prog))}`; const t = rc.fin ? rc.ftime : rc.t0 ? (performance.now() - rc.t0) / 1000 : 0; $('rTime').textContent = fmt(t).slice(0, -2);
   const html = rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${r.f !== null ? ' fin' : ''}"><b>${i + 1}</b><i style="background:${colorOf(r.id)}"></i>${esc(r.name)}</li>`).join(''); if (html !== rc.lh) { rc.lh = html; $('rList').innerHTML = html; }
 }
 function drawRaceMap(rc) {
   const c = $('rMap'), g = c.getContext('2d'); const T = rc.T; const W2 = c.width;
-  if (!rc.mm) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of T.S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); } const k = (W2 - 36) / Math.max(x1 - x0, z1 - z0); const ox = (W2 - (x1 - x0) * k) / 2 - x0 * k, oz = (W2 - (z1 - z0) * k) / 2 - z0 * k; const path = new Path2D(); T.S.forEach((s, i) => { const X = s.x * k + ox, Y = s.z * k + oz; i ? path.lineTo(X, Y) : path.moveTo(X, Y); }); path.closePath(); const seg = new Path2D(); const n = T.S.length, cnt = ((rc.fI - T.sfI) % n + n) % n; for (let j = 0; j <= cnt; j++) { const s = T.S[(T.sfI + j) % n]; const X = s.x * k + ox, Y = s.z * k + oz; j ? seg.lineTo(X, Y) : seg.moveTo(X, Y); } rc.mm = { k, ox, oz, path, seg }; }
+  if (!rc.mm) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of T.S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); } const k = (W2 - 36) / Math.max(x1 - x0, z1 - z0); const ox = (W2 - (x1 - x0) * k) / 2 - x0 * k, oz = (W2 - (z1 - z0) * k) / 2 - z0 * k; const path = new Path2D(); T.S.forEach((s, i) => { const X = s.x * k + ox, Y = s.z * k + oz; i ? path.lineTo(X, Y) : path.moveTo(X, Y); }); path.closePath(); const seg = new Path2D(); const n = T.S.length, cnt = rc.laps > 1 ? n : ((rc.fI - T.sfI) % n + n) % n; for (let j = 0; j <= cnt; j++) { const s = T.S[(T.sfI + j) % n]; const X = s.x * k + ox, Y = s.z * k + oz; j ? seg.lineTo(X, Y) : seg.moveTo(X, Y); } rc.mm = { k, ox, oz, path, seg }; }
   const M = rc.mm; g.clearRect(0, 0, W2, W2); g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 6; g.stroke(M.path); g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 12; g.stroke(M.seg); g.strokeStyle = '#3a3f48'; g.lineWidth = 7; g.stroke(M.seg);
   const mark = (s, col) => { g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.moveTo(s.x * M.k + M.ox - s.nx * 9, s.z * M.k + M.oz - s.nz * 9); g.lineTo(s.x * M.k + M.ox + s.nx * 9, s.z * M.k + M.oz + s.nz * 9); g.stroke(); };
   mark(T.S[T.sfI], '#fff'); if (rc.fI != null) mark(T.S[rc.fI], '#1fe06a');
@@ -1153,12 +1172,12 @@ function showLiveRes() { // after crossing the line: standings so far, refreshed
 }
 function onRes(list) {
   const rc = W.race; const sawEnd = !!(rc && rc.fin); if (rc) { rc.done = true; clearTimeout(rc.liveT); clearTimeout(rc.liveT0); } if (W.tag) W.tag.done = true;
-  W.finStop = true; W.siren = false; $('rWait').classList.add('hidden'); restoreTagCar(); myReady = false; net.updateMe(myInfo());
+  W.finStop = true; W.siren = false; $('rWait').classList.add('hidden'); exitSpec(); if (W.car) W.car.root.visible = true; restoreTagCar(); myReady = false; net.updateMe(myInfo());
   const me = list.findIndex(r => r.id === net.id); const tag = list.some(r => r.role);
   if (tag) {
-    const mine = me >= 0 ? list[me] : null; const nobodyLeft = !list.some(r => r.role === 'alive');
-    $('resTitle').textContent = !mine ? '술래잡기 끝!' : mine.role === 'alive' ? '🏆 살아남았어요!' : mine.role === 'first' ? (nobodyLeft ? '🚓 다 잡았어요!' : '🚓 술래 끝!') : `${me + 1}등!`;
-    $('resList').innerHTML = list.map((r, i) => { const n = r.n ? ` · ${r.n}명 잡음` : ''; const sub = r.role === 'first' ? '처음 술래 (경찰차)' + n : r.role === 'alive' ? '끝까지 살아남음' : '잡힘' + n; return resRow(r, i + 1, r.id === net.id, r.role === 'first' ? '🚓' : fmtKo(r.t), sub); }).join('');
+    const mine = me >= 0 ? list[me] : null; const w = (list[0] && list[0].w) || 'thieves'; const team = (r) => r.role === 'cop' ? 'cops' : r.role === 'spec' ? null : 'thieves';
+    $('resTitle').textContent = !mine || mine.role === 'spec' ? (w === 'cops' ? '🚓 경찰 팀 승리!' : '🏃 도둑 팀 승리!') : team(mine) === w ? (w === 'cops' ? '🏆 경찰 팀이 이겼어요!' : '🏆 도둑 팀이 이겼어요!') : (w === 'cops' ? '😢 다 잡혔어요' : '😢 시간 안에 못 잡았어요');
+    $('resList').innerHTML = list.map((r, i) => { const n = r.n ? ` · ${r.n}명 잡음` : ''; const sub = r.role === 'cop' ? '🚓 경찰' + n : r.role === 'alive' ? '🏃 도둑 · 끝까지 도망침' : r.role === 'caught' ? '🏃 도둑 · 잡힘' : '👀 관전'; const win = team(r) === w; return resRow(r, i + 1, r.id === net.id, r.role === 'cop' ? (win ? '🏆 🚓' : '🚓') : r.role === 'alive' ? (win ? '🏆 🏃' : '🏃') : r.role === 'caught' ? fmtKo(r.t) : '👀', sub); }).join('');
   } else {
     const fin = me >= 0 && list[me].t !== null;
     $('resTitle').textContent = me < 0 ? '대결 끝!' : !fin ? '완주하지 못했어요' : me === 0 ? '🏆 1등!' : `${me + 1}등!`;
@@ -1172,60 +1191,129 @@ $('resLobby').onclick = () => { $('resSheet').classList.add('hidden'); endRace()
 $('resHome').onclick = () => leaveRoom();
 function endRace() {
   const rc = W.race; if (rc) { clearTimeout(rc.liveT); clearTimeout(rc.liveT0); if (rc.deco) { W.scene.remove(rc.deco); rc.deco.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); } }
-  if (W.tag) clearTagFx(); W.race = null; W.tag = null; W.hold = false; W.finStop = false; restoreTagCar(); for (const id of ['raceHud', 'rMap', 'cdown', 'rWait']) $(id).classList.add('hidden'); RP.clear();
+  if (W.tag) clearTagFx(); exitSpec(); hideRoulette(); W.race = null; W.tag = null; W.hold = false; W.finStop = false; restoreTagCar(); for (const id of ['raceHud', 'rMap', 'cdown', 'rWait']) $(id).classList.add('hidden'); RP.clear();
 }
 // ------------------------------------------------------------------ tag (술래잡기): the first tagger drives the police car; whoever is caught becomes a tagger too
-function newTag(R) { return { t0: 0, gt: 0, end: R.time || 180, releaseAt: 0, hudAcc: 0, mapAcc: 0, caughtShown: false, done: false, endSent: false, fx: new Map(), lh: '' }; }
-const tagIt = () => net.room.it || [];
+function newTag(R) { return { specN: 0, t0: 0, gt: 0, end: R.time || 180, releaseAt: 0, hudAcc: 0, mapAcc: 0, caughtShown: false, done: false, endSent: false, fx: new Map(), lh: '' }; }
+// teams: half the players are police, the same number are thieves; with an odd count one player watches
+const tagCops = () => net.room.cops || net.room.it || [];
+const tagSpecs = () => net.room.spec || [];
+const tagCaught = () => net.room.caught || {};
+const tagOut = (id) => tagSpecs().includes(id) || tagCaught()[id] != null; // watching (not driving)
+const tagIt = tagCops;
 const carRadius = (d) => d ? (d.L / 2 + d.W / 2) / 2 + 0.7 : 2.4;
+function rollTeams(ids) {
+  const a = [...ids]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  const nc = Math.floor(a.length / 2); return { id: Math.random().toString(36).slice(2, 8), cops: a.slice(0, nc), thieves: a.slice(nc, nc * 2), spec: a.slice(nc * 2) };
+}
 function remoteNow(rm) { const B = rm.buf; if (!B.length || rm.off === null) return null; const s = B[B.length - 1]; const age = clamp((performance.now() - rm.off - s[0]) / 1000, 0, 0.3); return { x: s[1] + s[8] * age, z: s[3] + s[10] * age }; }
 function tagUpdate(dt) {
-  const tg = W.tag; if (!tg || tg.done) return; const R = net.room, now = performance.now(), it = tagIt(); if (tg.t0) tg.gt += dt;
-  if (tg.releaseAt) { if (tg.gt >= 5) { tg.releaseAt = 0; W.hold = false; $('rWait').classList.add('hidden'); } else { const el = $('rWait'), t = `🚓 ${Math.max(1, Math.ceil(5 - tg.gt))}초 뒤에 출발해요`; el.classList.remove('hidden'); if (el.textContent !== t) el.textContent = t; } }
-  if (it.includes(net.id) && R.first !== net.id && !tg.caughtShown) { tg.caughtShown = true; showBig('잡혔다!', 'caught', 1200); W.siren = false; }
+  const tg = W.tag; if (!tg || tg.done) return; const R = net.room, now = performance.now(), cops = tagCops(), caught = tagCaught(); if (tg.t0) tg.gt += dt;
+  if (tg.releaseAt) { if (tg.gt >= 5) { tg.releaseAt = 0; if (!W.spec) W.hold = false; $('rWait').classList.add('hidden'); } else { const el = $('rWait'), t = `🚓 ${Math.max(1, Math.ceil(5 - tg.gt))}초 뒤에 출발해요`; el.classList.remove('hidden'); if (el.textContent !== t) el.textContent = t; } }
+  if (caught[net.id] != null && !tg.caughtShown) { tg.caughtShown = true; showBig('잡혔다!', 'caught', 1200); W.siren = false; W.hold = true; crowdBoo(0.7); setTimeout(() => { if (W.tag && !W.tag.done) enterSpec('caught'); }, 1300); }
   if (net.host && tg.t0 && R.state === 'race' && !tg.endSent) { // the room's creator referees catches and the clock
-    const el = (now - tg.t0) / 1000; const ids = [...net.players.keys()]; const its = it.filter(x => ids.includes(x)), runners = ids.filter(x => !it.includes(x));
-    if (!its.length || !runners.length || el >= tg.end) { hostTagFinish(el); return; }
+    const el = (now - tg.t0) / 1000; const ids = [...net.players.keys()]; const copsIn = cops.filter(x => ids.includes(x)); const runners = ids.filter(x => !cops.includes(x) && !tagOut(x));
+    if (!copsIn.length || !runners.length || el >= tg.end) { hostTagFinish(el); return; }
     if (tg.gt > 5) {
-      const pos = new Map(); pos.set(net.id, { x: W.veh.x, z: W.veh.z, r: carRadius(W.car.dims) });
-      for (const rm of REM.values()) { if (!rm.car) continue; const p = remoteNow(rm); if (p) pos.set(rm.id, { x: p.x, z: p.z, r: carRadius(rm.car.dims) }); }
+      const pos = new Map(); if (!tagOut(net.id)) pos.set(net.id, { x: W.veh.x, z: W.veh.z, r: carRadius(W.car.dims) });
+      for (const rm of REM.values()) { if (!rm.car || tagOut(rm.id)) continue; const p = remoteNow(rm); if (p) pos.set(rm.id, { x: p.x, z: p.z, r: carRadius(rm.car.dims) }); }
       let hit = null;
-      for (const a of its) { const A = pos.get(a); if (!A) continue; for (const b of runners) { const B = pos.get(b); if (B && Math.hypot(A.x - B.x, A.z - B.z) < A.r + B.r) { hit = [b, a]; break; } } if (hit) break; }
-      if (hit) setRoom({ it: [...it, hit[0]], caught: { ...(R.caught || {}), [hit[0]]: +el.toFixed(2) }, by: { ...(R.by || {}), [hit[0]]: hit[1] } });
+      for (const a of copsIn) { const A = pos.get(a); if (!A) continue; for (const b of runners) { const B = pos.get(b); if (B && Math.hypot(A.x - B.x, A.z - B.z) < A.r + B.r) { hit = [b, a]; break; } } if (hit) break; }
+      if (hit) setRoom({ caught: { ...(R.caught || {}), [hit[0]]: +el.toFixed(2) }, by: { ...(R.by || {}), [hit[0]]: hit[1] } });
     }
   }
+  if (tg.nCaught !== Object.keys(caught).length) { if (tg.nCaught != null && caught[net.id] == null) crowdBoo(0.6); tg.nCaught = Object.keys(caught).length; tg.lh = ''; }
   tagFx(); tg.hudAcc += dt; if (tg.hudAcc > 0.2) { tg.hudAcc = 0; tagHud(); } tg.mapAcc += dt; if (tg.mapAcc > 0.1) { tg.mapAcc = 0; drawRadar(); }
 }
 function hostTagFinish(el) {
-  const tg = W.tag; if (!net.host || !tg || tg.endSent) return; tg.endSent = true; const R = net.room; const lim = Math.min(el, R.time || 180); const by = R.by || {}, caught = R.caught || {};
-  const cnt = (id) => Object.values(by).filter(x => x === id).length;
-  const list = [...net.players.values()].map(p => { const role = p.id === R.first ? 'first' : caught[p.id] != null ? 'caught' : 'alive'; return { id: p.id, name: p.name, car: p.car, role, t: role === 'first' ? 0 : role === 'caught' ? caught[p.id] : +lim.toFixed(2), n: cnt(p.id) }; });
-  const rk = { alive: 0, caught: 1, first: 2 }; list.sort((a, b) => rk[a.role] - rk[b.role] || b.t - a.t || b.n - a.n);
-  net.send('res', { list }); setRoom({ state: 'lobby', starting: 0 }); onRes(list);
+  const tg = W.tag; if (!net.host || !tg || tg.endSent) return; tg.endSent = true; const R = net.room; const lim = Math.min(el, R.time || 180); const by = R.by || {}, caught = R.caught || {}, cops = tagCops(), specs = tagSpecs();
+  const cnt = (id) => Object.values(by).filter(x => x === id).length; const ids = [...net.players.keys()];
+  const w = ids.some(id => !cops.includes(id) && !specs.includes(id) && caught[id] == null) ? 'thieves' : 'cops';
+  const list = [...net.players.values()].map(p => { const role = cops.includes(p.id) ? 'cop' : specs.includes(p.id) ? 'spec' : caught[p.id] != null ? 'caught' : 'alive'; return { id: p.id, name: p.name, car: p.car, role, w, t: role === 'caught' ? caught[p.id] : role === 'alive' ? +lim.toFixed(2) : 0, n: cnt(p.id) }; });
+  const rk = w === 'thieves' ? { alive: 0, caught: 1, cop: 2, spec: 3 } : { cop: 0, alive: 1, caught: 2, spec: 3 }; list.sort((a, b) => rk[a.role] - rk[b.role] || b.n - a.n || b.t - a.t);
+  net.send('res', { list }); setRoom({ state: 'lobby', starting: 0, roll: null }); onRes(list);
 }
 function tagHud() {
   const hudEl = $('raceHud'); if (hudEl.classList.contains('hidden')) { hudEl.classList.remove('hidden'); $('rMap').classList.remove('hidden'); renderNetChip(); }
-  const tg = W.tag, it = tagIt(); const ps = [...net.players.values()]; const alive = ps.filter(p => !it.includes(p.id)).length;
-  $('rPos').textContent = alive; $('rOf').textContent = '명 남음'; $('rLap').textContent = it.includes(net.id) ? '🚓 술래! 잡으러 가요' : '🏃 도망가요!';
+  const tg = W.tag, cops = tagCops(), caught = tagCaught(), specs = tagSpecs(); const ps = [...net.players.values()]; const alive = ps.filter(p => !cops.includes(p.id) && !specs.includes(p.id) && caught[p.id] == null).length;
+  if (W.spec && ++tg.specN % 5 === 0) renderSpec(); $('rPos').textContent = alive; $('rOf').textContent = '명 남음'; $('rLap').textContent = W.spec ? '👀 관전 중' : cops.includes(net.id) ? '🚓 경찰! 도둑을 잡아요' : '🏃 도둑! 도망가요';
   const left = tg.t0 ? Math.max(0, tg.end - (performance.now() - tg.t0) / 1000) : tg.end; $('rTime').textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
-  const html = ps.map(p => `<li class="${p.id === net.id ? 'me' : ''}${it.includes(p.id) ? ' it' : ''}"><i style="background:${colorOf(p.id)}"></i>${esc(p.name)}</li>`).join(''); if (html !== tg.lh) { tg.lh = html; $('rList').innerHTML = html; }
+  const html = ps.map(p => { const c = cops.includes(p.id), sp = specs.includes(p.id), out = caught[p.id] != null; return `<li class="${p.id === net.id ? 'me' : ''}${c ? ' it' : ''}${out ? ' out' : ''}">${c ? '🚓' : sp ? '👀' : out ? '🔒' : '🏃'}<i style="background:${colorOf(p.id)}"></i>${esc(p.name)}</li>`; }).join(''); if (html !== tg.lh) { tg.lh = html; $('rList').innerHTML = html; }
 }
 function makeBeacon() { const g = new THREE.Group(); const box = new THREE.BoxGeometry(0.42, 0.16, 0.26); const r = new THREE.MeshBasicMaterial({ color: 0xff2020 }), b = new THREE.MeshBasicMaterial({ color: 0x2a6bff }); const base = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.07, 0.3), new THREE.MeshBasicMaterial({ color: 0x111111 })); const mr = new THREE.Mesh(box, r), mb = new THREE.Mesh(box, b); mr.position.set(-0.26, 0.11, 0); mb.position.set(0.26, 0.11, 0); g.add(base, mr, mb); g.userData = { r, b }; return g; }
 function dropBeacon(fx) { if (fx.g.parent) fx.g.parent.remove(fx.g); fx.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
-function tagFx() { // flashing roof lights on everyone who has been caught (the first tagger already has a police light bar)
-  const tg = W.tag, R = net.room; const want = new Map(); for (const id of tagIt()) { if (id === R.first) continue; const car = id === net.id ? W.car : (REM.get(id) || {}).car; if (car) want.set(id, car); }
+function tagFx() { // flashing roof lights on any police player whose car has no light bar of its own
+  const tg = W.tag; const want = new Map(); for (const id of tagCops()) { const car = id === net.id ? W.car : (REM.get(id) || {}).car; if (car && !(car.special && car.special.lightbar)) want.set(id, car); }
   for (const [id, fx] of tg.fx) if (want.get(id) !== fx.car) { dropBeacon(fx); tg.fx.delete(id); }
   for (const [id, car] of want) if (!tg.fx.has(id)) { const g = makeBeacon(); g.position.set(0, (car.dims.H || 1.4) + 0.02, 0); car.root.add(g); tg.fx.set(id, { car, g }); }
   const ph = (performance.now() / 1000) % 0.6 < 0.3; for (const fx of tg.fx.values()) { fx.g.userData.r.color.setHex(ph ? 0xff2020 : 0x3a0000); fx.g.userData.b.color.setHex(ph ? 0x001033 : 0x2a6bff); }
 }
 function clearTagFx() { const tg = W.tag; if (!tg) return; for (const fx of tg.fx.values()) dropBeacon(fx); tg.fx.clear(); }
+// ---- roulette: who is police (shown in the lobby to everyone before the round loads)
+let rlT = null, rlShown = null, rlRoll = null, rlDone = false;
+function showRoulette(roll) {
+  clearTimeout(rlT); rlShown = roll.id; rlRoll = roll; rlDone = false; const ids = [...roll.cops, ...roll.thieves, ...roll.spec]; const nameOf = (id) => esc((net.players.get(id) || {}).name || '친구');
+  const el = $('roulette'), box = $('rlChips'); $('rlTitle').textContent = '🚓 경찰 뽑는 중…'; $('rlRes').textContent = ''; el.classList.remove('done');
+  box.innerHTML = ids.map(id => `<span class="rl-chip${id === net.id ? ' me' : ''}" data-id="${id}"><i style="background:${colorOf(id)}"></i>${nameOf(id)}</span>`).join(''); el.classList.remove('hidden');
+  const chips = [...box.children]; let step = 0, delay = 60; const nc = roll.cops.length;
+  const tick = () => {
+    if (rlShown !== roll.id) return; step++;
+    if (step < 18) { const pick = new Set(); while (pick.size < Math.min(nc, chips.length)) pick.add((Math.random() * chips.length) | 0); chips.forEach((c, i) => c.classList.toggle('hot', pick.has(i))); rlBeep(620 + step * 18, 0.05); delay *= 1.12; rlT = setTimeout(tick, delay); return; }
+    revealRoulette();
+  };
+  rlT = setTimeout(tick, delay);
+}
+function revealRoulette() { // also called when the round starts loading, so the result is always shown
+  if (!rlRoll || rlDone) return; clearTimeout(rlT); rlDone = true; const roll = rlRoll, el = $('roulette'); const chips = [...$('rlChips').children];
+    for (const c of chips) { const id = c.dataset.id; c.classList.remove('hot'); const cop = roll.cops.includes(id), sp = roll.spec.includes(id); c.classList.add(cop ? 'cop' : sp ? 'spec' : 'thief'); c.insertAdjacentText('afterbegin', cop ? '🚓 ' : sp ? '👀 ' : '🏃 '); }
+    el.classList.add('done'); $('rlTitle').textContent = '결과!'; const me = roll.cops.includes(net.id) ? '나는 🚓 경찰이에요! 도둑을 잡아요' : roll.spec.includes(net.id) ? '나는 👀 관전이에요 · 경찰이나 도둑 시점으로 볼 수 있어요' : '나는 🏃 도둑이에요! 도망가요';
+    $('rlRes').textContent = me; rlBeep(1180, 0.5); rlT = setTimeout(hideRoulette, 6000);
+}
+function hideRoulette() { clearTimeout(rlT); rlShown = null; rlRoll = null; $('roulette').classList.add('hidden'); }
+function rlBeep(f, len) { if (!audio.ctx) return; const c = audio.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(audio.fx || audio.master); o.start(t); o.stop(t + len + 0.05); }
+// ---- watching: an odd player out, or a caught thief, follows a friend's car in 1st or 3rd person
+function enterSpec(why) {
+  if (W.spec || !W.tag) return; W.spec = { target: null, team: null, why, yaw: 0, fresh: true }; W.hold = true; W.siren = false; if (W.car) W.car.root.visible = false;
+  if (audio.ctx && audio.engBus) audio.engBus.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.15);
+  document.body.classList.add('specmode'); $('specBar').classList.remove('hidden'); if (!specPick('thief')) specPick('cop'); renderSpec();
+}
+function exitSpec() {
+  if (!W.spec) return; W.spec = null; document.body.classList.remove('specmode'); $('specBar').classList.add('hidden'); if (W.car) W.car.root.visible = true;
+  if (audio.ctx && audio.engBus) audio.engBus.gain.setTargetAtTime(1, audio.ctx.currentTime, 0.15);
+}
+function specList(team) { const cops = tagCops(); return [...net.players.keys()].filter(id => id !== net.id && !tagOut(id) && (team === 'cop') === cops.includes(id) && (REM.get(id) || {}).car); }
+function specPick(team) { const sp = W.spec; if (!sp) return false; const L = specList(team); if (!L.length) return false; const i = sp.team === team ? L.indexOf(sp.target) : -1; sp.target = L[(i + 1) % L.length]; sp.team = team; sp.fresh = true; renderSpec(); return true; }
+function renderSpec() {
+  const sp = W.spec; if (!sp) return; const p = net.players.get(sp.target); $('specWho').textContent = p ? p.name : '…'; $('specRole').textContent = !p ? '볼 사람이 없어요' : sp.team === 'cop' ? '🚓 경찰 시점' : '🏃 도둑 시점';
+  $('specCop').classList.toggle('on', sp.team === 'cop'); $('specThief').classList.toggle('on', sp.team === 'thief'); $('specCam').textContent = S.cam === 'first' ? '3인칭으로' : '1인칭으로';
+  $('specCop').disabled = !specList('cop').length; $('specThief').disabled = !specList('thief').length;
+}
+$('specCop').onclick = () => specPick('cop'); $('specThief').onclick = () => specPick('thief'); $('specCam').onclick = () => { setCam(S.cam === 'first' ? 'third' : 'first'); if (W.spec) W.spec.fresh = true; renderSpec(); };
+const specF = new THREE.Vector3();
+function specCamera(snap, dt) {
+  const sp = W.spec; let rm = sp.target && REM.get(sp.target); const ok = (r) => r && r.car && r.car.root.parent && !tagOut(r.id);
+  if (!ok(rm)) { if (!(specPick(sp.team || 'thief') || specPick(sp.team === 'cop' ? 'thief' : 'cop'))) { renderSpec(); return false; } rm = REM.get(sp.target); if (!ok(rm)) return false; }
+  if (sp.fresh) { snap = true; sp.fresh = false; }
+  const root = rm.car.root, d = rm.car.dims, cam = W.cam, p = root.position; specF.set(0, 0, 1).applyQuaternion(root.quaternion); const yaw = Math.atan2(specF.x, specF.z);
+  if (cam.up.y < 0.999) cam.up.set(0, 1, 0);
+  if (S.cam === 'first') {
+    tmpV.set(0, d.H * 0.86, d.L * 0.08); root.localToWorld(tmpV); cam.position.copy(tmpV); lookE.set(-0.07, Math.PI, 0, 'YXZ'); cam.quaternion.copy(root.quaternion).multiply(tmpQ2.setFromEuler(lookE));
+    if (Math.abs(cam.fov - 72) > 0.05 || cam.near !== 0.05) { cam.fov = 72; cam.near = 0.05; cam.updateProjectionMatrix(); } return true;
+  }
+  sp.yaw = snap ? yaw : lerpAng(sp.yaw, yaw, 1 - Math.exp(-dt * 4)); const dist = Math.max(4.3, d.L * 1.32 + 2.2), hgt = d.H * 0.78 + 1.1;
+  tmpV.set(p.x - Math.sin(sp.yaw) * dist, p.y + hgt, p.z - Math.cos(sp.yaw) * dist); tmpV.y = Math.max(tmpV.y, W.map.height(tmpV.x, tmpV.z) + 0.6); camClip(p.x, p.z, tmpV);
+  if (snap) cam.position.copy(tmpV); else cam.position.lerp(tmpV, 1 - Math.exp(-dt * 8));
+  tmpV2.set(p.x, p.y + d.H * 0.62, p.z); cam.lookAt(tmpV2); if (Math.abs(cam.fov - 62) > 0.05 || cam.near !== 0.1) { cam.fov = 62; cam.near = 0.1; cam.updateProjectionMatrix(); } return true;
+}
+function radarCenter() { const sp = W.spec, rm = sp && sp.target && REM.get(sp.target); if (!rm || !rm.car || !rm.car.root.parent) return null; const r = rm.car.root; specF.set(0, 0, 1).applyQuaternion(r.quaternion); return { x: r.position.x, z: r.position.z, yaw: Math.atan2(specF.x, specF.z), id: rm.id }; }
 function drawRadar() { // heading-up radar: where everyone is around me
-  const c = $('rMap'), g = c.getContext('2d'), W2 = c.width, R0 = W2 / 2 - 12, range = 220, v = W.veh, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), it = tagIt();
+  const sc = W.spec ? radarCenter() : null; const meId = sc ? sc.id : net.id;
+  const c = $('rMap'), g = c.getContext('2d'), W2 = c.width, R0 = W2 / 2 - 12, range = 220, v = sc || W.veh, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), it = tagIt();
   g.clearRect(0, 0, W2, W2); g.fillStyle = 'rgba(10,12,16,.35)'; g.beginPath(); g.arc(W2 / 2, W2 / 2, R0 + 8, 0, 6.283); g.fill(); g.strokeStyle = 'rgba(255,255,255,.14)'; g.lineWidth = 2; for (const k of [0.5, 1]) { g.beginPath(); g.arc(W2 / 2, W2 / 2, R0 * k, 0, 6.283); g.stroke(); }
   const blink = (performance.now() / 1000) % 0.6 < 0.3;
-  for (const rm of REM.values()) { if (!rm.car || !rm.car.root.parent) continue; const p = rm.car.root.position; const dx = p.x - v.x, dz = p.z - v.z; let X = (-dx * cy + dz * sy) / range * R0, Y = -(dx * sy + dz * cy) / range * R0; const d = Math.hypot(X, Y); if (d > R0) { X *= R0 / d; Y *= R0 / d; }
+  for (const rm of REM.values()) { if (!rm.car || !rm.car.root.parent || rm.id === meId) continue; const p = rm.car.root.position; const dx = p.x - v.x, dz = p.z - v.z; let X = (-dx * cy + dz * sy) / range * R0, Y = -(dx * sy + dz * cy) / range * R0; const d = Math.hypot(X, Y); if (d > R0) { X *= R0 / d; Y *= R0 / d; }
     const isIt = it.includes(rm.id); g.fillStyle = isIt ? (blink ? '#ff3b2f' : '#2a6bff') : colorOf(rm.id); g.beginPath(); g.arc(W2 / 2 + X, W2 / 2 + Y, isIt ? 10 : 8, 0, 6.283); g.fill(); g.strokeStyle = '#0b0c0f'; g.lineWidth = 2; g.stroke(); }
-  g.save(); g.translate(W2 / 2, W2 / 2); g.fillStyle = it.includes(net.id) ? '#ff3b2f' : '#fff'; g.strokeStyle = colorOf(net.id); g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(9, 9); g.lineTo(0, 4); g.lineTo(-9, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
+  g.save(); g.translate(W2 / 2, W2 / 2); g.fillStyle = it.includes(meId) ? '#ff3b2f' : '#fff'; g.strokeStyle = colorOf(meId); g.lineWidth = 3; g.beginPath(); g.moveTo(0, -12); g.lineTo(9, 9); g.lineTo(0, 4); g.lineTo(-9, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 addEventListener('pagehide', () => { save(); net.leave(true); });
 
@@ -1242,5 +1330,5 @@ function loop(t) {
   requestAnimationFrame(loop);
   TUT = makeTutorial({ W, S, $, net, audio, save, toast, resetProps: () => W.map && resetProps(W.map),
     teleport: (x, z, yaw) => { const v = W.veh, m = W.map; if (!v || !m) return; v.reset(x, m.height(x, z), z, yaw); W.camYaw = yaw; W.look.yaw = W.look.pitch = 0; if (W.car.repair) W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); placeCamera(true); } });
-  window.__game = { get tut() { return TUT; }, net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; } };
+  window.__game = { get tut() { return TUT; }, net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; }, get mode() { return mode; } };
 })();
