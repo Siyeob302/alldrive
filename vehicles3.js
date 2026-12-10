@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TEX, clamp, lerp } from './util.js';
 import { shared, rod, canvasScreen, flattenByMaterial } from './cars.js';
 import { buildRider, H } from './vehicles2.js';
+import { buildCockpit } from './cockpit.js';
 const { loft, box, slab, tube, V, emissive, tireGeo, spokedRim, discGeo, finish } = H;
 
 // ------------------------------------------------------------------ specs
@@ -184,6 +185,7 @@ function buildDump(spec, opt) {
   for (const s of [1, -1]) for (let i = 0; i < 5; i++) { const rb = box(0.08, 1.5, 0.1, paint); rb.position.set(s * 1.27, 0.8, 0.5 + i * 1.0); bed.add(rb); }
   const canopy = box(2.5, 0.1, 0.9, paint); canopy.position.set(0, 2.0, 5.4); canopy.rotation.x = 0.12; bed.add(canopy);
   const floor = box(2.3, 0.02, 4.8, bedM); floor.position.set(0, 0.13, 2.5); bed.add(floor);
+  const load = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0x6e4d2e, roughness: 1, flatShading: true })); load.scale.set(1.08, 0.95, 2.3); load.position.set(0, 0.14, 2.55); load.castShadow = true; bed.add(load); const tip = new THREE.Object3D(); tip.position.set(0, 0.45, -0.25); bed.add(tip);
   const ram = new THREE.Group(); ram.position.set(0, 1.25, -0.9); body.add(ram); const ram1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1, 16), steel), ram2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 16), chrome); ram.add(ram1, ram2);
   // rear lights, mud flaps
   const tail = emissive(0xff1a1a, 0.3), rev = emissive(0xffffff, 0); for (const s of [1, -1]) { const t = box(0.3, 0.14, 0.05, tail); t.position.set(s * 1.0, 1.05, -4.42); body.add(t); lampGroups.push({ g: t, mats: [tail], kind: 'tail', c: V(s * 1.0, 1.05, -4.42) }); const r = box(0.12, 0.1, 0.05, rev); r.position.set(s * 0.7, 1.05, -4.42); body.add(r); const mf = box(0.6, 0.5, 0.02, black); mf.position.set(s * 1.0, 0.55, -3.75); body.add(mf); }
@@ -204,7 +206,7 @@ function buildDump(spec, opt) {
   let tilt = 0;
   const extra = {
     inter: interStub(V(0.55, 2.95, 1.25), { steer: swg, cluster: cl, accent: std({ emissive: 0xffb020 }) }),
-    dumpUp: false,
+    dumpUp: false, pourRig: { mode: 'bed', tip, load, loadS: [1.08, 0.95, 2.3], left: 1, tilt: () => tilt, at: 0.42, rate: 0.2, vol: 1.1, spread: 1.6 },
     animate(v, dt) {
       root.position.set(v.x, v.y - v.wr, v.z); root.rotation.set(-v.pitch, v.yaw, v.roll, 'YXZ');
       for (const w of wheels) { const pi = w.front ? 0 : 2; const pw = v.wheels[pi] || { rot: 0 }; w.piv.position.y = 0.55 - clamp(pw.susp || 0, -0.1, 0.2); w.piv.rotation.y = w.front ? v.steerAngle : 0; w.spin.rotation.x = pw.rot; }
@@ -278,7 +280,9 @@ function buildPlane(spec, opt) {
       root.updateMatrixWorld(true);
       pilot.pose({ hip: V(0.3, 1.32, 0.3), neck: V(0.3, 1.82, 0.18), hands: [V(0.44, 1.5, 0.9).add(V(0, jy * -0.05, jy * 0.06)), V(0.16, 1.5, 0.9).add(V(0, jy * -0.05, jy * 0.06))], feet: [V(0.4, 1.08, 1.0), V(0.2, 1.08, 1.0)], kneeOut: 0.1, headPitch: 0 });
       pilot.head.visible = pilot.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) pilot.parts[k].visible = !fp;
+      ck.update(v, fp, dt); clm.visible = yoke.visible = pilot.group.visible = !fp; // first person: the real instrument panel instead
     },
   };
+  const ck = buildCockpit('ga', V(0.3, 2.02, 0.38)); root.add(ck.group);
   return finish(spec, { root, body, paint, deform, glass, glassParts: [], lampGroups: [{ g: ll, mats: [land], kind: 'head', c: V(1.6, 2.24, 0.42) }], lamps: { head: [land], tail: [navL, navR], rev: [] }, extra });
 }

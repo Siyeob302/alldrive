@@ -7,15 +7,19 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { deformStatic } from './cars.js';
 import { CARS, buildCar } from './cars.js';
 import { MAPS, buildMap, resetProps, SURF, crowdCheer } from './maps.js';
+import { ROCKETS, buildRocket, Rocket, rocketCamera, rocketFx } from './rocket.js';
+import { buildSpaceport, buildSpace, buildPlanet, updateMarks, WORLD_IDS, worldName } from './spacemaps.js';
+import { WALKERS, buildWalker, Walker, walkerCamera } from './walker.js';
 import { makeTutorial } from './tutorial.js';
-import { Vehicle, Heli, Plane, Boat, Sub, updateProps } from './physics.js';
+import { makeFx, fxOf } from './fx.js';
+import { Vehicle, Heli, Plane, Boat, Sub, updateProps, setGravity } from './physics.js';
 import { EXTRA, buildExtraVehicle } from './vehicles2.js';
 import { EXTRA2, buildExtra3 } from './vehicles3.js';
 import { EXTRA3, buildExtra4 } from './vehicles4.js';
 import { EXTRA5, buildExtra5 } from './vehicles5.js';
 import { AudioFX } from './audio.js';
 import { net, preloadNet } from './net.js';
-import { TEX, clamp, lerp, setAniso } from './util.js';
+import { TEX, clamp, lerp, smooth, setAniso } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 let TUT = null; // practice-ground tutorial (made once the page is ready)
@@ -24,16 +28,16 @@ const isMobile = isTouch && Math.min(screen.width, screen.height) < 900;
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 // ------------------------------------------------------------------ settings
-const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3, ...EXTRA5];
+const ALL = [...CARS, ...EXTRA, ...EXTRA2, ...EXTRA3, ...EXTRA5, ...ROCKETS, ...WALKERS];
 // easy names: what it is called and what kind of vehicle it is, in plain words
 const EASY = {gt: ['스포츠카', '스포츠카'], hyper: ['슈퍼카', '스포츠카'], sedan: ['고급 세단', '승용차'], suv: ['SUV', '승용차'], pickup: ['픽업트럭', '트럭'], hatch: ['작은 승용차', '승용차'], muscle: ['힘센 스포츠카', '스포츠카'], ev: ['전기차', '승용차'], formula: ['경주용 자동차', '경주차'], taxi: ['택시', '승용차'], police: ['경찰차', '특수차'], retro: ['옛날 자동차', '승용차'], van: ['캠핑 밴', '승합차'], ambulance: ['구급차', '특수차'], bus: ['시내버스', '버스'], monster: ['몬스터 트럭', '트럭'], mini: ['꼬마 자동차', '승용차'], minivan: ['가족 승합차', '승합차'], jeep: ['지프', '오프로드차'], rally: ['흙길 경주차', '경주차'], limo: ['리무진', '승용차'], wagon: ['트렁크 큰 차', '승용차'], schoolbus: ['노란 스쿨버스', '버스'], icecream: ['아이스크림 트럭', '트럭'], superbike: ['오토바이', '오토바이'], roadbike: ['자전거', '자전거'], heli: ['헬리콥터', '헬리콥터'], scooter: ['스쿠터', '오토바이'], kart: ['카트', '카트'], dumptruck: ['덤프트럭', '트럭'], plane: ['작은 비행기', '비행기'], excavator: ['포크레인', '공사차'], mixer: ['레미콘 트럭', '트럭'], semi: ['컨테이너 트럭', '트럭'], forklift: ['지게차', '공사차'], firetruck: ['소방차', '특수차'], garbage: ['쓰레기차', '트럭'], tractor: ['트랙터', '농기계'], atv: ['사륜 오토바이', '오토바이'], speedboat: ['모터보트', '배'], jetski: ['수상 오토바이', '배'], submarine: ['잠수함', '잠수함'], cruise: ['큰 유람선', '배'], cargo: ['큰 화물선', '배'], jumbo: ['큰 여객기', '비행기'], airshow: ['전투기', '비행기'], haul: ['거대 덤프트럭', '트럭'], double: ['2층 버스', '버스'], camper: ['캠핑카', '승합차'], academy: ['학원차', '승합차'], kickboard: ['킥보드', '킥보드'], skate: ['스케이트보드', '보드'], golf: ['골프 카트', '카트'], kidcar: ['어린이 자동차', '카트'], drone: ['드론', '드론'], kayak: ['카약', '배']};
-for (const sp of ALL) { const e = EASY[sp.id]; if (e) { sp.name = e[0]; sp.short = e[0]; sp.cls = e[1]; } } const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '바다'];
+for (const sp of ALL) { const e = EASY[sp.id]; if (e) { sp.name = e[0]; sp.short = e[0]; sp.cls = e[1]; } } const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '우주', '바다', '사람'];
 const inCat = (sp, c) => sp.cat === c || !!(sp.tags && sp.tags.includes(c));
 const SEA = (sp) => sp.kind === 'boat' || sp.kind === 'sub'; const WATER_MAPS = new Set(MAPS.filter(m => m.water).map(m => m.id));
-const mapOK = (sp, id) => { const m = MAPS.find(x => x.id === id); if (m && m.ground) return RACE_KINDS.has(sp.kind); return sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id); }; /* the stadium is for things that drive on wheels */ const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
+const unlocked = (id) => (S.unlocked || []).includes(id); const mapOK = (sp, id) => { const m = MAPS.find(x => x.id === id); if (m && m.planet && !unlocked(id)) return false; if (m && m.ground) return RACE_KINDS.has(sp.kind); return sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id); }; /* the stadium is for things that drive on wheels */ const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
 const mapMsg = (sp) => (sp.maps ? `${sp.name}은(는) ${sp.maps.map(id => (MAPS.find(m => m.id === id) || {}).name).join(' · ')}에서만 탈 수 있어요` : '보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요');
-const buildAny = (spec, opt) => (spec.v5 ? buildExtra5(spec, opt) : spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
-const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off' };
+const buildAny = (spec, opt) => (spec.walk ? buildWalker(spec, opt) : spec.vS ? buildRocket(spec, opt) : spec.v5 ? buildExtra5(spec, opt) : spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
+const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off', unlocked: [] };
 const S = { ...DEF }; try { Object.assign(S, JSON.parse(localStorage.getItem('alldrive.v1') || localStorage.getItem('realdrive.v2') || '{}')); } catch (_) { }
 // ---- economy: coins (earned only by driving and racing) buy vehicles in the shop
 const PRICE = { sedan: 0, hatch: 0, roadbike: 0, scooter: 0, kart: 1500, taxi: 1500, van: 1500, forklift: 1500, suv: 2500, ev: 2500, retro: 2500, pickup: 2500, jetski: 2500, muscle: 4000, police: 4000, ambulance: 4000, bus: 4000, dumptruck: 4000, excavator: 4000, mixer: 6000, superbike: 6000, speedboat: 6000, monster: 6000, gt: 8000, semi: 8000, firetruck: 8000, formula: 12000, heli: 12000, submarine: 12000, plane: 15000, hyper: 20000 };
@@ -86,7 +90,7 @@ function render(scene, cam) { if (composer) { renderPass.scene = scene; renderPa
 
 // ------------------------------------------------------------------ audio
 const audio = new AudioFX();
-function audioOn() { audio.init(); audio.setVolume(S.vol / 100); }
+function audioOn() { audio.init(); audio.setVolume(S.vol / 100); const ss = window.speechSynthesis; if (ss && !audioOn.sp) { audioOn.sp = 1; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; ss.speak(u); ss.onvoiceschanged = () => { koVoice = null; }; } catch (_) { } } }
 
 // ------------------------------------------------------------------ GARAGE (showroom)
 const garage = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 1, 0.1, 300), turn: new THREE.Group(), car: null, ang: 0.7, vel: 0, drag: null, rev: 0 };
@@ -242,6 +246,11 @@ function applyTOD() {
   const gd = new THREE.Mesh(new THREE.CircleGeometry(900, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(gcol).multiplyScalar(night ? 0.05 : S.tod === 'sunset' ? 0.35 : 0.6) })); gd.rotation.x = -Math.PI / 2; gd.position.y = -5; es.add(gd);
   envTex = pmrem.fromScene(es, 0, 1, 3000).texture; ENVS.set(envKey, envTex); }
   W.scene.environment = envTex;
+  if (map && map.skyMode) { // space, the Moon and Mars bring their own sky and sunlight
+    sky.visible = nightDome.visible = stars.visible = moon.visible = false; W.scene.background = new THREE.Color(map.skyMode === 'mars' ? 0xd8a47a : 0x000000);
+    const L = { sun, hemi, sunDir, exposure: 1 }; map.light(L); renderer.toneMappingExposure = L.exposure; if (bloom) { bloom.strength = 0.35; bloom.threshold = 0.85; }
+    let e2 = ENVS.get('sky:' + map.skyMode); if (!e2) { const es = new THREE.Scene(); es.background = new THREE.Color(map.skyMode === 'mars' ? 0x6a4a3a : 0x050608); const lt = new THREE.Mesh(new THREE.SphereGeometry(30, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })); lt.position.copy(map.sunDir).multiplyScalar(400); es.add(lt); e2 = pmrem.fromScene(es, 0, 1, 3000).texture; ENVS.set('sky:' + map.skyMode, e2); } W.scene.environment = e2; }
+  W.skyK = -1; W.skyGain = sky.material.uniforms.uGain.value;
   { const C = CLOUD_TOD[S.tod] || CLOUD_TOD.day, u = clouds.material.uniforms; u.uCover.value = C.cover; u.uOp.value = C.op; u.uLit.value.setRGB(...C.lit); u.uShade.value.setRGB(...C.shade); u.uSun.value.copy(sunDir); }
   updateCarLights();
 }
@@ -268,6 +277,7 @@ class Particles {
   clear() { this.p.length = 0; this.g.setDrawRange(0, 0); }
 }
 const smoke = new Particles(700, TEX.smoke(), false); const sparks = new Particles(500, TEX.sprite(), true);
+const FX = makeFx({ W, audio, smoke, onBlink: (on) => $('fxBtn').classList.toggle('lit', on), getHeight: (x, z) => (W.map ? W.map.height(x, z) : 0), getWater: (x, z) => (W.map && W.map.water ? W.map.water(x, z) : null) }); FX.setScene(W.scene); // each vehicle's own function button
 smoke.pts.renderOrder = 3; sparks.pts.renderOrder = 3; W.scene.add(smoke.pts, sparks.pts);
 // skid marks
 class Skids {
@@ -297,7 +307,7 @@ function setupPlayerCar() {
   if (garage.car && garage.car.root.parent === garage.turn) garage.turn.remove(garage.car.root);
   if (W.car && W.car.root.parent === W.scene) W.scene.remove(W.car.root);
   const car = getCar(spec); if (car.root.parent) car.root.parent.remove(car.root); car.repair(); neutral(car); if (W.blob) W.scene.remove(W.blob); W.blob = makeBlob(car); W.scene.add(W.blob);
-  if (car.stand) car.stand.visible = false; W.car = car; W.scene.add(car.root); W.veh = spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : spec.kind === 'boat' ? new Boat(spec, car) : spec.kind === 'sub' ? new Sub(spec, car) : new Vehicle(spec, car);
+  if (car.stand) car.stand.visible = false; car.fxOn = false; car.dumpUp = false; car.ollie = 0; if (car.pourRig && car.pourRig.left != null) car.pourRig.left = 1; W.car = car; W.scene.add(car.root); W.veh = spec.walk ? new Walker(spec, car) : spec.rocket ? new Rocket(spec, car) : spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : spec.kind === 'boat' ? new Boat(spec, car) : spec.kind === 'sub' ? new Sub(spec, car) : new Vehicle(spec, car);
   const st = spec.style; const heli = spec.kind === 'heli', plane = spec.kind === 'plane';
   for (const s of (spec.kind === 'car' || spec.kind === 'truck' ? [1, -1] : spec.kind === 'kart' ? [] : [0])) { const L = new THREE.SpotLight(0xfff4e0, 0, heli || plane ? 240 : 170, heli ? 0.55 : 0.48, 0.6, 1.6);
     if (heli) { L.position.set(0, 0.7, 2.1); L.target.position.set(0, -30, 26); } else if (plane) { L.position.set(1.6, 2.2, 0.5); L.target.position.set(1.6, -6, 40); } else { L.position.set(s * spec.shape.W / 2 * 0.6, st.hlY, spec.shape.L / 2 - 0.2); L.target.position.set(s * 1.2, 0, 30); }
@@ -310,6 +320,7 @@ function setupPlayerCar() {
 }
 function spawnCar() {
   if (W.spec) { placeCamera(true); return; }
+  if (W.veh && W.veh.isRocket) { if (W.map.space) { travel('spaceport', 'pad'); return; } rocketPlace(W.map, W.veh, null); updateCarVisual(0); W.camYaw = W.veh.hdg; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(W.map); W.dist = 0; W.lap = null; $('lap').classList.add('hidden'); placeCamera(true); return; }
   const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane, sea = v instanceof Boat || v instanceof Sub; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : sea && v instanceof Sub && m.subSpawn ? m.subSpawn : sea && m.waterSpawn ? m.waterSpawn : m.spawn;
   if (W.race && W.race.T && racePlace()) return;
   let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : sea ? 7 : 4.2), back = -(row - 1) * (plane || heli ? 24 : sea ? 14 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
@@ -324,11 +335,60 @@ function spawnCar() {
   if (TUT && TUT.active) TUT.onRespawn();
 }
 function setupControls(kind) {
-  const heli = kind === 'heli' || kind === 'plane' || kind === 'sub';
+  const heli = kind === 'heli' || kind === 'plane' || kind === 'sub' || kind === 'walk';
   $('joyUI').classList.toggle('hidden', !heli); $('wheelUI').classList.toggle('hidden', heli);
   $('steerZone').classList.toggle('hidden', !heli && S.steerMode !== 'wheel'); $('btnSteer').classList.toggle('hidden', heli || S.steerMode !== 'buttons');
-  $('gasLbl').textContent = kind === 'plane' ? '가속' : heli ? '상승' : kind === 'bicycle' ? '페달' : kind === 'boat' ? '전진' : '엑셀'; $('brakeLbl').textContent = kind === 'plane' ? '감속' : heli ? (kind === 'sub' ? '잠수' : '하강') : kind === 'boat' ? '후진' : '브레이크';
-  const sp = W.car && mode === 'drive' ? W.car.spec : curSpec(); $('hbBtn').classList.toggle('hidden', heli || kind === 'bicycle'); $('hornBtn').classList.toggle('hidden', heli && kind !== 'sub'); $('hornBtn').setAttribute('aria-label', sp.siren ? '사이렌' : kind === 'bicycle' ? '벨' : sp.action ? sp.action[0] : kind === 'sub' ? '소나' : '경적'); $('hornBtn').classList.toggle('siren', !!sp.siren);
+  $('pedals').classList.toggle('walk', kind === 'walk'); $('gasLbl').textContent = kind === 'walk' ? '뛰기' : kind === 'plane' ? '가속' : heli ? '상승' : kind === 'bicycle' ? '페달' : kind === 'boat' ? '전진' : '엑셀'; $('brakeLbl').textContent = kind === 'walk' ? '점프' : kind === 'plane' ? '감속' : heli ? (kind === 'sub' ? '잠수' : '하강') : kind === 'boat' ? '후진' : '브레이크';
+  const sp = W.car && mode === 'drive' ? W.car.spec : curSpec(); $('hbBtn').classList.toggle('hidden', heli || kind === 'bicycle'); $('hornBtn').classList.toggle('hidden', (heli && kind !== 'sub') || sp.id === 'skate'); $('hornBtn').setAttribute('aria-label', BELL(sp) ? '벨' : kind === 'sub' ? '소나' : '경적'); $('hornBtn').classList.remove('siren'); renderFxBtn(sp);
+}
+// ------------------------------------------------------------------ rockets: worlds and travelling between them
+const WORLDS = new Map(); let traveling = false; const marksEl = $('spaceMarks');
+function makeWorld(id) { const q = { density: Q().density, treeShadow: S.quality === 'high' || S.quality === 'ultra' }; return id === 'space' ? buildSpace() : WORLD_IDS.includes(id) ? buildPlanet(id) : id === 'spaceport' ? buildSpaceport(q) : buildMap(id, q); }
+function clearWorlds(keep) { for (const m of WORLDS.values()) if (m !== keep) { if (m.group.parent) m.group.parent.remove(m.group); dispose(m.group); } WORLDS.clear(); }
+const tv0 = new THREE.Vector3(), tv1 = new THREE.Vector3();
+function rocketPlace(m, v, from) { // where a rocket appears in world m (from = the world it came from, null = respawn)
+  const prevQ = v.quat ? v.quat.clone() : null, sp0 = Math.hypot(v.vx || 0, v.vy || 0, v.vz || 0), hdg = v.hdg || 0;
+  const rs = m.rocketSpawn ? m.rocketSpawn(v.spec) : { x: m.spawn.x, z: m.spawn.z, yaw: m.spawn.yaw };
+  if (m.space) { v.reset(0, 0, 0, hdg); v.landed = false; v.padStart = false; v.stage = 2; v.flight = 10;
+    const pl = from && from.planet ? m.planets.find(p => p.id === from.planet) : null;
+    if (pl) { const e = m.planets[0]; tv0.copy(e.c).sub(pl.c).normalize(); tv1.copy(pl.c).addScaledVector(tv0, pl.r + pl.cap * 1.7); v.x = tv1.x; v.y = tv1.y; v.z = tv1.z; spaceAim(v, tv0); v.vx = tv0.x * 120; v.vy = tv0.y * 120; v.vz = tv0.z * 120; }
+    else { const mo = m.planets.find(p => p.id === 'moon'); tv0.copy(mo.c).normalize(); spaceAim(v, tv0); const s = Math.max(160, sp0 * 0.6); v.vx = tv0.x * s; v.vy = tv0.y * s; v.vz = tv0.z * s; v.hdg = Math.atan2(tv0.x, tv0.z); } // out of the air: pitched over, flying along above the Earth toward the Moon
+    v.syncQ(); v.euler(); return; }
+  const gy = v.ground(m, rs.x, rs.z); v.reset(rs.x, gy, rs.z, rs.yaw); v.stage = from && from.space ? 2 : 1;
+  if (from && from.space) { const hi = m.planet ? 230 : 600; v.y = gy + hi; v.landed = false; v.padStart = false; v.vy = -30; v.flight = 6; v.alt = hi; v.autoLand = true; } // comes down by itself; touch any control to fly it yourself
+  v.syncQ(); v.euler();
+}
+const qm = new THREE.Matrix4(); function spaceAim(v, dir) { // nose along dir, belly toward the world's "down"
+  const Y = dir.clone().normalize(), up = new THREE.Vector3(0, 1, 0); const Z = up.addScaledVector(Y, -up.dot(Y)); if (Z.lengthSq() < 1e-4) Z.set(0, 0, 1); Z.normalize().negate(); const X = new THREE.Vector3().crossVectors(Y, Z); qm.makeBasis(X, Y, Z); v.quat.setFromRotationMatrix(qm); }
+async function travel(id, how) {
+  if (traveling || !W.veh || !W.veh.isRocket) return; traveling = true; const v = W.veh, from = W.map; const fade = $('fade');
+  fade.classList.add('on'); audio.whoosh && audio.whoosh(); await new Promise(r => setTimeout(r, 480));
+  try {
+    if (!WORLDS.has(from.id)) WORLDS.set(from.id, from);
+    let m = WORLDS.get(id); if (!m) { m = makeWorld(id); m.group.traverse(o => { if (o.isMesh && o.receiveShadow === false) o.receiveShadow = true; }); WORLDS.set(id, m); }
+    W.scene.remove(from.group); W.map = m; W.mapKey = id === S.mapId ? W.homeKey : 'world:' + id; W.scene.add(m.group); m.dyn = []; setGravity(m.gravity ?? 9.81); hookWorld(m);
+    if (how === 'pad') { v.stage = 1; rocketPlace(m, v, null); } else rocketPlace(m, v, from);
+    v.sent = false; v.events.length = 0; skids.clear(); smoke.clear(); sparks.clear(); FX.clear(); applyTOD(); W.look.yaw = W.look.pitch = 0; updateCarVisual(0); placeCamera(true); if (m.onCam) m.onCam(W.cam, 0);
+    try { if (renderer.compileAsync) await renderer.compileAsync(W.scene, W.cam); } catch (_) { }
+  } catch (err) { console.error(err); }
+  await nextFrame(); fade.classList.remove('on'); traveling = false;
+}
+function unlockWorld(id) { // first rocket landing on a world opens it as a map for every vehicle
+  S.unlocked = S.unlocked || []; if (S.unlocked.includes(id)) return; S.unlocked.push(id); save();
+  const n = $('unlockNote'); n.innerHTML = `<b>${worldName(id)} 맵 잠금해제!</b><small>이제 어떤 탈것으로도 갈 수 있어요</small>`; n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove('on'), 5200);
+}
+function hookWorld(m) { // meteors hitting the ground near you
+  if (!m || m._hooked) return; m._hooked = true;
+  m.onImpact = (x, y, z, s) => { const d = W.car ? W.car.root.position.distanceTo(new THREE.Vector3(x, y, z)) : 999; if (d > 900) return; const k = Math.max(0.15, 1 - d / 700);
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.283, sp = 6 + Math.random() * 20; sparks.spawn(x, y + 1, z, Math.cos(a) * sp, 6 + Math.random() * 18, Math.sin(a) * sp, 1.6 + s * 0.4, 0, 0.5 + Math.random() * 0.6, 1, 0.6, 0.25, 1, 0.8, m.gravity || 4); }
+    const dc = m.dust || [0.6, 0.6, 0.6]; for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, sp = 3 + Math.random() * 9; smoke.spawn(x, y + 1, z, Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 3 + s, 3, 3 + Math.random() * 3, dc[0], dc[1], dc[2], 0.6, 0.6, 0); }
+    W.shake = Math.max(W.shake, 0.8 * k); audio.crash && audio.crash(8 + 16 * k, 'metal'); };
+}
+marksEl.addEventListener('click', (e) => { const b = e.target.closest('.smark'); if (!b || !W.veh || !W.veh.isRocket || !W.map.space) return; W.veh.auto = b.dataset.id; for (const c of marksEl.children) c.classList.toggle('tgt', c === b); audioOn(); });
+marksEl.addEventListener('pointerdown', (e) => { if (e.target.closest('.smark')) e.stopPropagation(); });
+function rocketSky(v, map) { // climbing out of the air: the blue sky fades to black and the stars come out
+  if (map.skyMode || S.tod === 'night') return; const k = Math.round(smooth(220, (map.exitAlt || 1500) * 1.02, v.alt || 0) * 50) / 50; if (k === W.skyK) return; W.skyK = k;
+  sky.material.uniforms.uGain.value = W.skyGain * (1 - 0.93 * k); stars.visible = k > 0.35; if (W.scene.fog) W.scene.fog.density = map.fogDen * 0.78 * (1 - k * 0.95); renderer.toneMappingExposure = TOD[S.tod].exp * (1 - 0.25 * k);
 }
 let building = false;
 async function startDrive() {
@@ -336,22 +396,23 @@ async function startDrive() {
   for (const id of ['playSheet', 'mpSheet', 'resSheet', 'buySheet', 'nameSheet', 'settings']) $(id).classList.add('hidden'); closeMenu(); show('loading'); const bar = $('ldBar'), txt = $('ldText'); const step = async (p, t) => { bar.style.width = p + '%'; txt.textContent = t; await nextFrame(); };
   await step(8, '노면과 텍스처 굽는 중…');
   const key = S.mapId + '|' + Q().density + '|' + (S.quality === 'high' || S.quality === 'ultra');
+  W.homeKey = key; if (W.map && W.mapKey !== key && WORLDS.size) { for (const m of WORLDS.values()) if (m !== W.map && m.group.parent) m.group.parent.remove(m.group); }
   if (!W.map || W.mapKey !== key) {
-    if (W.map) { W.scene.remove(W.map.group); dispose(W.map.group); }
+    if (W.map) { W.scene.remove(W.map.group); if (![...WORLDS.values()].includes(W.map)) dispose(W.map.group); }
     await step(25, MAPS.find(m => m.id === S.mapId).name + ' 만드는 중…');
-    W.map = buildMap(S.mapId, { density: Q().density, treeShadow: S.quality === 'high' || S.quality === 'ultra' }); W.mapKey = key; W.scene.add(W.map.group);
+    clearWorlds(null); W.map = makeWorld(S.mapId); W.mapKey = key; W.scene.add(W.map.group);
     W.map.group.traverse(o => { if (o.isMesh && o.receiveShadow === false) o.receiveShadow = true; });
     beacons();
   }
   if (tagging && (R.cops || []).includes(net.id) && S.carId !== 'police') { W.tagPrev = S.carId; S.carId = 'police'; net.updateMe(myInfo()); } // police players drive police cars
   let swapped = false; if (!mapOK(curSpec(), S.mapId) || ((racing || tagging) && !raceOK(curSpec()))) { S.carId = ALL.find(c => owns(c.id) && raceOK(c)).id; save(); swapped = true; net.updateMe(myInfo()); }
   W.race = racing ? newRace(R) : null; W.tag = tagging ? newTag(R) : null; W.finStop = false; W.hold = mp && (R.state === 'loading' || (R.state === 'race' && (racing || tagging))); W.coinAcc = 0;
-  await step(70, '차량 조립 중…'); setupPlayerCar();
+  await step(70, '차량 조립 중…'); FX.clear(); W.siren = false; setupPlayerCar();
   await step(88, '하늘과 조명 맞추는 중…'); applyQuality(); applyTOD(); spawnCar(); snowPts.visible = !!W.map.snow;
   if (mp) await prebuildRemotes(); // build friends' cars now, not mid-drive
   try { if (renderer.compileAsync) await renderer.compileAsync(W.scene, W.cam); } catch (_) { }
   audio.setCar(curSpec()); if (W.map.crowd) audio.crowdPrep(); audio.crowdOn(!!W.map.crowd);
-  await step(100, racing || tagging ? '모두 기다리는 중…' : '준비 완료!'); applyTOD(); show('drive'); building = false; if (W.map) W.map.dyn = []; renderCoins(); afterLoad(mp, racing || tagging);
+  await step(100, racing || tagging ? '모두 기다리는 중…' : '준비 완료!'); applyTOD(); show('drive'); building = false; if (W.map) { W.map.dyn = []; setGravity(W.map.gravity ?? 9.81); hookWorld(W.map); } renderCoins(); afterLoad(mp, racing || tagging);
   const heli = W.veh instanceof Heli, plane = W.veh instanceof Plane; const sea = W.veh instanceof Boat ? 1 : W.veh instanceof Sub ? 2 : 0; if (mp && W.hold) { if (swapped) toast(curSpec().name + '(으)로 바꿔 탔어요', 2200); return; } if (swapped) toast('물이 없는 맵이라 ' + curSpec().name + '(으)로 바꿔 탔어요', 2600); else if (sea) toast(sea === 2 ? '조이스틱으로 이동, 잠수 버튼으로 내려가고 상승 버튼으로 올라와요' : '전진을 누르고 핸들로 방향을 잡아요. 해안에 부딪히지 않게!', 3600); else toast(heli ? '로터 회전 중… 잠시 후 상승!' : plane ? '가속을 눌러 출력을 올리고, 시속 110km에서 조이스틱을 아래로 당기면 이륙해요' : W.map.track ? '' : '출발!', heli || plane ? 3600 : 1200); if (W.map.track && !heli && !plane) startLights();
 }
 let beaconMeshes = [];
@@ -369,22 +430,25 @@ function applyQuality() {
 // ------------------------------------------------------------------ input
 const inp = { throttle: 0, brake: 0, steer: 0, handbrake: false, horn: false, joyX: 0, joyY: 0, up: false, down: false };
 const keys = new Set(); const touch = { gas: false, brake: false, hb: false, horn: false, l: false, r: false, wheel: 0, wheelOn: false, btnSteer: 0, jx: 0, jy: 0 };
-const isHeli = () => W.veh instanceof Heli; const isPlane = () => W.veh instanceof Plane; const isAir = () => isHeli() || isPlane(); const isSub = () => W.veh instanceof Sub; const isBoat = () => W.veh instanceof Boat; const isJoy = () => isAir() || isSub();
+const isHeli = () => W.veh instanceof Heli; const isPlane = () => W.veh instanceof Plane; const isAir = () => isHeli() || isPlane(); const isSub = () => W.veh instanceof Sub; const isBoat = () => W.veh instanceof Boat; const isJoy = () => isAir() || isSub() || !!(W.veh && W.veh.isWalker);
 addEventListener('keydown', e => {
   if (e.repeat) return; keys.add(e.code);
-  if (mode === 'drive') { if (e.code === 'KeyC') setCam(S.cam === 'first' ? 'third' : 'first'); if (e.code === 'KeyR') spawnCar(); if (e.code === 'Escape') openMenu(); if (e.code === 'KeyH') hornPress(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); }
+  if (mode === 'drive') { if (e.code === 'KeyC') setCam(S.cam === 'first' ? 'third' : 'first'); if (e.code === 'KeyR') spawnCar(); if (e.code === 'Escape') openMenu(); if (e.code === 'KeyH') hornPress(); if (e.code === 'KeyF') fxPress(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); }
   else if (mode === 'garage' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !e.target.closest?.('input')) { e.preventDefault(); stepCar(e.code === 'ArrowRight' ? 1 : -1); }
   audioOn();
 });
 addEventListener('keyup', e => keys.delete(e.code));
+const BELL = (sp) => !!sp && (sp.kind === 'bicycle' || sp.id === 'kickboard'); // bicycles and kickboards ring a bell instead of a horn
 function hornPress() {
-  const sp = W.car && W.car.spec; if (!sp || mode !== 'drive') return;
-  if (sp.siren) { W.siren = !W.siren; toast(W.siren ? '사이렌 켜짐' : '사이렌 꺼짐', 900); }
-  else if (sp.dump) { W.car.dumpUp = !W.car.dumpUp; toast(W.car.dumpUp ? '적재함 올리는 중' : '적재함 내리는 중', 1000); }
-  else if (sp.action) { W.car.dumpUp = !W.car.dumpUp; toast(W.car.dumpUp ? sp.action[0] : sp.action[1], 1000); }
-  else if (sp.kind === 'sub') { audio.ping ? audio.ping() : audio.bell(); W.sonar = 1; }
-  else if (sp.kind === 'bicycle') audio.bell();
+  const sp = W.car && W.car.spec; if (!sp || mode !== 'drive' || W.spec) return;
+  if (sp.kind === 'sub') { audio.ping ? audio.ping() : audio.bell(); W.sonar = 1; }
+  else if (BELL(sp)) audio.bell();
 }
+function renderFxBtn(sp) { // the vehicle's own function: hazard lights, siren, dig, dump, pour, forks, jump, searchlight, smoke, photo, music
+  const b = $('fxBtn'); const f = fxOf(sp); if (!f) { b.classList.add('hidden'); return; } b.classList.remove('hidden');
+  const on = mode === 'drive' && W.car && W.car.spec === sp && FX.isOn(W.car, f); $('fxIco').textContent = f.ico; $('fxLbl').textContent = on && f.l2 ? f.l2 : f.l; b.classList.toggle('on', on); b.classList.toggle('haz', f.t === 'hazard'); if (!on) b.classList.remove('lit'); b.setAttribute('aria-label', on && f.l2 ? f.l2 : f.l);
+}
+function fxPress() { const car = W.car; if (!car || mode !== 'drive' || W.spec) return; const f = fxOf(car.spec); if (!f) return; FX.press(car, W.veh, f); renderFxBtn(car.spec); }
 const wheelEl = $('wheelUI'), knobEl = document.querySelector('#joyUI i'); let lastWheelRot = 1e9;
 function readInput(dt) {
   const k = (c) => keys.has(c);
@@ -394,7 +458,7 @@ function readInput(dt) {
     inp.throttle = inp.up ? 1 : 0; inp.brake = inp.down ? 1 : 0; inp.steer = inp.joyX; inp.horn = false; inp.handbrake = false; return;
   }
   inp.throttle = (k('KeyW') || k('ArrowUp') || touch.gas) ? 1 : 0; inp.brake = (k('KeyS') || k('ArrowDown') || touch.brake) ? 1 : 0;
-  const sp = W.car.spec; inp.handbrake = k('Space') || touch.hb; inp.horn = (k('KeyH') || touch.horn) && !sp.siren && !sp.dump && !sp.action && sp.kind !== 'bicycle' && sp.kind !== 'sub';
+  const sp = W.car.spec; inp.handbrake = k('Space') || touch.hb; inp.horn = (k('KeyH') || touch.horn) && !BELL(sp) && sp.kind !== 'sub' && sp.id !== 'skate' && !W.spec;
   const kb = (k('KeyD') || k('ArrowRight') || touch.r ? 1 : 0) - (k('KeyA') || k('ArrowLeft') || touch.l ? 1 : 0);
   if (kb !== 0 || S.steerMode === 'buttons') { const tgt = kb; touch.btnSteer += clamp(tgt - touch.btnSteer, -dt * (tgt === 0 ? 5 : 2.6), dt * (tgt === 0 ? 5 : 2.6)); inp.steer = touch.btnSteer; }
   else { touch.btnSteer = 0; if (!touch.wheelOn) touch.wheel *= Math.exp(-dt * 7); inp.steer = clamp(touch.wheel / WHEEL_MAX, -1, 1); }
@@ -408,7 +472,7 @@ function holdBtn(el, key, onDown) {
   el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-holdBtn($('gas'), 'gas'); holdBtn($('brake'), 'brake'); holdBtn($('hbBtn'), 'hb'); holdBtn($('hornBtn'), 'horn', hornPress); holdBtn($('sl'), 'l'); holdBtn($('sr'), 'r');
+holdBtn($('gas'), 'gas'); holdBtn($('brake'), 'brake', () => { if (W.veh && W.veh.isWalker) W.veh.jumpReq = performance.now(); }); /* a quick tap on 점프 always jumps, even between frames */ holdBtn($('hbBtn'), 'hb'); holdBtn($('hornBtn'), 'horn', hornPress); $('fxBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); audioOn(); fxPress(); }); $('fxBtn').addEventListener('contextmenu', e => e.preventDefault()); holdBtn($('sl'), 'l'); holdBtn($('sr'), 'r');
 (() => { const z = $('steerZone'); let id = null, a0 = 0, w0 = 0, joy = false;
   const ang = (e) => { const r = z.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
   const joyMove = (e) => { const r = z.getBoundingClientRect(); let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2); const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
@@ -440,7 +504,7 @@ function placeCamera(snap, dt = 0.016) {
     const e = car.inter.eye; const hx = clamp(-v.ayLat * 0.0045, -0.05, 0.05), hz = clamp(-v.axLong * 0.003, -0.04, 0.04); const vib = heli ? (Math.random() - 0.5) * 0.002 * v.rotor : (Math.random() - 0.5) * 0.0015 * (1 + sp * 0.02);
     tmpV.set(e.x + hx, e.y + vib, e.z + hz); car.root.localToWorld(tmpV); cam.position.copy(tmpV);
     if (two) { const r = car.root.rotation; tmpE.set(r.x, r.y, r.z * 0.45, 'YXZ'); tmpQ.setFromEuler(tmpE); } else car.root.getWorldQuaternion(tmpQ);
-    lookE.set((heli ? -0.1 : kind === 'plane' ? -0.03 : kind === 'bike' ? -0.12 : kind === 'bicycle' ? -0.2 : -0.07) + W.look.pitch * 0.8 + clamp(v.axLong * 0.004, -0.04, 0.04), Math.PI + W.look.yaw, 0, 'YXZ'); cam.quaternion.copy(tmpQ).multiply(tmpQ2.setFromEuler(lookE));
+    lookE.set((car.inter.lookPitch ?? (heli ? -0.1 : kind === 'plane' ? -0.09 : kind === 'bike' ? -0.12 : kind === 'bicycle' ? -0.2 : -0.07)) + W.look.pitch * 0.8 + clamp(v.axLong * 0.004, -0.04, 0.04), Math.PI + W.look.yaw, 0, 'YXZ'); cam.quaternion.copy(tmpQ).multiply(tmpQ2.setFromEuler(lookE));
     cam.position.x += (Math.random() - 0.5) * shake * 0.05; cam.position.y += (Math.random() - 0.5) * shake * 0.05;
     const fov = (heli ? 72 : 70) + Math.min(sp * 0.08, 8); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.02) { cam.fov = fov; cam.near = 0.02; cam.updateProjectionMatrix(); }
     return;
@@ -452,6 +516,8 @@ function placeCamera(snap, dt = 0.016) {
     const cp = car.root.position; tmpV2.set(cp.x, cp.y + Math.cos(th) * 1.0, cp.z - Math.sin(th) * 1.0); cam.lookAt(tmpV2);
     const fov = 62; if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.1) { cam.fov = fov; cam.near = 0.1; cam.updateProjectionMatrix(); } return;
   }
+  if (car.spec.rocket) { rocketCamera(cam, car, v, W.map, W.look, snap, dt); return; }
+  if (car.spec.walk) { walkerCamera(cam, car, v, W.map, W.look, snap, dt); return; }
   if (kind === 'plane') {
     const pq = car.root.quaternion; PF.set(0, 0, 1).applyQuaternion(pq); PU.set(0, 1, 0).applyQuaternion(pq); const p = car.root.position; const pc = car.spec.cam, ck = pc ? pc[0] / 13 : 1; const dist = (pc ? pc[0] : 13) + Math.min(sp * 0.04, 4);
     tmpV.copy(p).addScaledVector(PF, -dist).add(PT.set(0, pc ? pc[1] : 3.4, 0)).addScaledVector(PU, 1.0 * ck); const k = snap ? 1 : 1 - Math.exp(-dt * 9); cam.position.lerp(tmpV, k);
@@ -554,7 +620,20 @@ function handleEvents() {
     else if (e.t === 'shift') audio.shift(e.up);
     else if (e.t === 'prop') audio.thud(e.v + 3);
     else if (e.t === 'loop' && e.done) { toast('루프 성공!', 1500); addCoins(50); }
+    else if (e.t === 'step') audio.step && audio.step(e.s, e.run);
+    else if (e.t === 'jump' || e.t === 'stroke') audio.swish && audio.swish(e.t === 'jump' ? 1 : 0.6);
+    else if (e.t === 'land') { audio.step && audio.step('asphalt', true); if (e.v > 7) W.shake = Math.max(W.shake, 0.25); }
+    else if (e.t === 'toSpace') travel(W.map.planet ? 'space' : 'space');
+    else if (e.t === 'toPlanet') travel(e.id === 'earth' ? 'spaceport' : e.id);
+    else if (e.t === 'liftoff') { W.shake = Math.max(W.shake, 0.5); }
+    else if (e.t === 'rocketland') { audio.chime && audio.chime(); if (W.map.planet) unlockWorld(W.map.planet); if (W.map.plantFlag && W.map.planet) { const off = (W.car.spec.rocket === 'L' ? 9 : 4); W.map.plantFlag(e.x + off, e.z + off * 0.4); } if (W.map.crowd) crowdCheer(1); }
+    else if (e.t === 'rocketboom') { W.shake = 2.2; audio.crash(30, 'metal'); setTimeout(() => audio.crash(26, 'metal'), 140); setTimeout(() => audio.crash(20, 'metal'), 420); $('hReset').classList.add('nudge'); $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
+      const big = W.car.spec.rocket === 'L' ? 2.2 : 1; for (let i = 0; i < 140; i++) { const a = Math.random() * 6.283, u = Math.random(), s = (6 + Math.random() * 22) * big; sparks.spawn(e.x, e.y + 2, e.z, Math.cos(a) * s * (1 - u), (4 + Math.random() * 18) * big, Math.sin(a) * s * (1 - u), 2.2 * big, 0, 0.6 + Math.random() * 0.8, 1, 0.55 + Math.random() * 0.3, 0.2, 1, 0.8, 9); }
+      for (let i = 0; i < 90; i++) { const a = Math.random() * 6.283, s = (2 + Math.random() * 9) * big; smoke.spawn(e.x + Math.cos(a) * 2, e.y + 1 + Math.random() * 4 * big, e.z + Math.sin(a) * 2, Math.cos(a) * s, (2 + Math.random() * 7) * big, Math.sin(a) * s, 3 * big, 4 * big, 4 + Math.random() * 4, e.sea ? 0.85 : 0.2, e.sea ? 0.87 : 0.17, e.sea ? 0.9 : 0.15, 0.7, 0.7, -0.3); } }
     else if (e.t === 'planecrash') toast('추락했어요! 다시하기를 누르면 처음 자리로 돌아가요', 2600);
+    else if (e.t === 'planewreck') { W.shake = 1.6; audio.crash(28, 'metal'); setTimeout(() => audio.crash(18, 'metal'), 160); $('hReset').classList.add('nudge');
+      if (e.sea) for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, r = Math.random() * 4; smoke.spawn(e.x + Math.cos(a) * r, e.y + 0.3, e.z + Math.sin(a) * r, Math.cos(a) * (2 + Math.random() * 5), 3 + Math.random() * 9, Math.sin(a) * (2 + Math.random() * 5), 0.8, 2.4, 1.6 + Math.random(), 0.95, 0.97, 1, 0.75, 1.2, 9.8); }
+      else for (let i = 0; i < 50; i++) { const a = Math.random() * 6.283; smoke.spawn(e.x, e.y + 0.6, e.z, Math.cos(a) * (1 + Math.random() * 6), 1 + Math.random() * 5, Math.sin(a) * (1 + Math.random() * 6), 1.2, 3, 2 + Math.random() * 2, 0.42, 0.36, 0.3, 0.8, 1.4, 2); } }
   }
 }
 function heliDust(dt) {
@@ -564,7 +643,7 @@ function heliDust(dt) {
     smoke.spawn(v.x + Math.cos(a) * r, g + 0.35, v.z + Math.sin(a) * r, Math.cos(a) * sp, 0.3 + Math.random() * 0.8, Math.sin(a) * sp, 0.8, 3.6, 1.2 + Math.random() * 0.8, c[0], c[1], c[2], (st === 'water' ? 0.55 : soft ? 0.42 : 0.1) * k); }
 }
 function particlesAndSkids(dt) {
-  const v = W.veh, car = W.car;
+  const v = W.veh, car = W.car; if (v.isWalker) return;
   if (isHeli()) heliDust(dt);
   else if (isBoat() || isSub()) waterFx(dt);
   else if (!isPlane()) {
@@ -644,10 +723,31 @@ function drawScreen() {
   else if (mm.kind === 'rects') { mm.rects.forEach(([x0, z0, x1, z1], i) => { ctx.fillStyle = i === 0 && (x1 - x0) > 300 ? '#18202a' : '#3a4656'; ctx.fillRect(x0 - v.x, z0 - v.z, x1 - x0, z1 - z0); }); }
   else { ctx.strokeStyle = '#3a4656'; ctx.lineWidth = 14; ctx.beginPath(); mm.S.forEach((s, i) => { if (i % 4) return; const x = s.x - v.x, z = s.z - v.z; i ? ctx.lineTo(x, z) : ctx.moveTo(x, z); }); if (W.map.track) ctx.closePath(); ctx.stroke(); }
   ctx.restore(); ctx.save(); ctx.translate(w / 2, h * 0.58); ctx.fillStyle = '#29e0ff'; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.restore();
-  ctx.fillStyle = 'rgba(11,16,22,.85)'; ctx.fillRect(0, 0, w, 44); ctx.fillStyle = '#e8edf3'; ctx.font = '700 22px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(MAPS.find(m => m.id === W.map.id).name, 16, 30); ctx.textAlign = 'right'; ctx.fillStyle = '#9aa6b4'; ctx.font = '600 20px Rajdhani,sans-serif'; ctx.fillText('♪ RD Radio', w - 14, 30);
+  ctx.fillStyle = 'rgba(11,16,22,.85)'; ctx.fillRect(0, 0, w, 44); ctx.fillStyle = '#e8edf3'; ctx.font = '700 22px sans-serif'; ctx.textAlign = 'left'; ctx.fillText((MAPS.find(m => m.id === W.map.id) || W.map).name, 16, 30); ctx.textAlign = 'right'; ctx.fillStyle = '#9aa6b4'; ctx.font = '600 20px Rajdhani,sans-serif'; ctx.fillText('♪ RD Radio', w - 14, 30);
   tex.needsUpdate = true;
 }
 let lapTxt = '', lapTick = 0;
+// a crashed plane keeps burning where it hit, until "다시하기"
+let wreckAcc = 0;
+function wreckTick(dt) {
+  const v = W.veh; if (!v || !v.wreck) { if ($('hReset').classList.contains('nudge') && !(v && v.wreck)) $('hReset').classList.remove('nudge'); return; }
+  wreckAcc += dt; if (wreckAcc < 0.06) return; wreckAcc = 0; const f = tmpV.set(0, 0, (W.car.dims.L || 8) * 0.3).applyQuaternion(W.car.root.quaternion); const x = v.x + f.x, z = v.z + f.z, y = v.y + 0.6;
+  if (v.wreckSea) { smoke.spawn(x, y + 0.4, z, (Math.random() - 0.5) * 0.6, 1.2, (Math.random() - 0.5) * 0.6, 1.4, 2.2, 3.5, 0.85, 0.87, 0.9, 0.35); return; } // steam from the water
+  smoke.spawn(x + (Math.random() - 0.5) * 1.5, y + 0.6, z + (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 0.8, 2.6 + Math.random(), (Math.random() - 0.5) * 0.8, 1.6, 3.2, 4.5, 0.16, 0.15, 0.15, 0.62, 0.6, -0.4);
+  for (let i = 0; i < 2; i++) sparks.spawn(x + (Math.random() - 0.5) * 1.6, y + Math.random() * 0.8, z + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 1.2, 0.9, 0.5, 0.55, 1, 0.45 + Math.random() * 0.25, 0.08, 0.95, 1, -1);
+}
+// flying too high: the pilot calls "비상! 비상!", the screen pulses red, a small note says to go down
+const ALT_WARN = 1200; let altOn = false, altT = 0, koVoice = null;
+function sayWarn() {
+  const ss = window.speechSynthesis; if (!ss) return false; if (koVoice === null) koVoice = (ss.getVoices() || []).find(v => /^ko/i.test(v.lang)) || false; if (!koVoice) return false;
+  try { ss.cancel(); const u = new SpeechSynthesisUtterance('비상! 비상!'); u.voice = koVoice; u.lang = koVoice.lang; u.rate = 1.15; u.pitch = 0.8; u.volume = Math.min(1, S.vol / 80); ss.speak(u); return true; } catch (_) { return false; }
+}
+function altWarnTick(dt) {
+  const v = W.veh; const air = (v instanceof Plane || v instanceof Heli) && !v.isRocket && !v.wreck && !W.spec && !paused;
+  const hi = air && (v.alt || 0) > (altOn ? ALT_WARN - 60 : ALT_WARN);
+  if (hi !== altOn) { altOn = hi; $('altWarn').classList.toggle('hidden', !hi); $('redFlash').classList.toggle('on', hi); altT = 0; if (!hi && window.speechSynthesis) window.speechSynthesis.cancel(); }
+  if (!hi) return; altT -= dt; if (altT <= 0) { altT = 2.6; audio.warnTone && audio.warnTone(); setTimeout(() => { if (altOn) sayWarn(); }, 380); }
+}
 let crowdAcc = 0, crowdNext = 6; // crowd loudness by distance to the stands, plus little cheers now and then
 function crowdTick(dt) {
   const cr = W.map && W.map.crowd; if (!cr || !audio.ctx) return; crowdAcc += dt; crowdNext -= dt;
@@ -674,6 +774,8 @@ const spd = $('speedo'), sctx = spd.getContext('2d'); const spdStatic = document
 document.fonts?.ready.then(() => { spdKey = ''; spdSig = ''; });
 const SPD = { cx: 300, cy: 196, R: 150, a0: Math.PI * 0.85, a1: Math.PI * 2.15 }; const SA = (f) => SPD.a0 + (SPD.a1 - SPD.a0) * f;
 function speedoCfg(sp, kind) {
+  if (sp.walk) return { max: 30, step: 2, major: 10, band: '#7fd4ff', red: 0, L: 'km/h', Rl: '' };
+  if (sp.rocket) return { max: 6000, step: 250, major: 1000, band: '#ff9a40', red: 0, L: 'm/s', Rl: 'ALT m' };
   if (kind === 'heli') return { max: 300, step: 10, major: 50, band: '#40ff90', red: 0, L: 'm/s', Rl: 'ALT m' };
   if (kind === 'plane') return { max: 300, step: 10, major: 50, band: '#40c8ff', red: 0, L: 'm/s', Rl: 'ALT m' };
   if (kind === 'sub') return { max: 40, step: 5, major: 10, band: '#40c8ff', red: 0, L: 'm/s', Rl: '수심 m' };
@@ -723,14 +825,15 @@ function driveUpdate(dt) {
   if (map.setLoad) map.setLoad(v.x, v.z, v.m || 1500, v.speed || 0, dt);
   if (!W.spec) v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); // a watcher's own (hidden) car stays put if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
   handleEvents(); map.update && map.update(dt, W.time); if (TUT) TUT.update(dt);
-  updateCarVisual(dt); updateCarLights(); particlesAndSkids(dt); blobUpdate();
-  placeCamera(false, dt); if (REM.size && audio.ctx) { W.cam.getWorldDirection(lisF); lisU.set(0, 1, 0).applyQuaternion(W.cam.quaternion); audio.setListener(W.cam.position, lisF, lisU); } underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
+  updateCarVisual(dt); updateCarLights(); FX.tickCar(W.car, dt, true, fxOf(W.car.spec)); FX.tick(dt); particlesAndSkids(dt); blobUpdate();
+  if (v.isRocket) { const sh = rocketFx(W.car, v, map, smoke, sparks, dt); if (sh) W.shake = Math.max(W.shake, sh); rocketSky(v, map); }
+  placeCamera(false, dt); if (map.onCam) map.onCam(W.cam, dt); updateMarks(marksEl, map, W.cam, innerWidth, innerHeight); if (REM.size && audio.ctx) { W.cam.getWorldDirection(lisF); lisU.set(0, 1, 0).applyQuaternion(W.cam.quaternion); audio.setListener(W.cam.position, lisF, lisU); } underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
   const cp = W.car.root.position; sun.position.copy(cp).addScaledVector(sunDir, 180); sun.target.position.copy(cp);
   if (W.beaconMat) { const on = S.tod === 'night' && (W.time % 1.4) < 0.25; W.beaconMat.color.setRGB(on ? 1 : 0.3, on ? 0.1 : 0.02, on ? 0.08 : 0.02); }
   if (snowPts.visible) { const p = snowPts.geometry.attributes.position; const a = p.array; const c = W.cam.position; for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (1.4 + (i % 7) * 0.12); a[i] += dt * 0.6; if (a[i + 1] < c.y - 15) a[i + 1] += 40; let dx = a[i] - c.x, dz = a[i + 2] - c.z; if (dx > 40) a[i] -= 80; else if (dx < -40) a[i] += 80; if (dz > 40) a[i + 2] -= 80; else if (dz < -40) a[i + 2] += 80; if (a[i + 1] > c.y + 25) a[i + 1] -= 40; } p.needsUpdate = true; }
   const surf = v.wheels[3] && v.wheels[3].surf ? v.wheels[3].surf.type : 'asphalt'; const air = heli || v instanceof Plane || v instanceof Sub;
-  audio.update({ rpm: v.rpm, thr: v.thr, load: v.load, speed: v.speed, skid: air ? 0 : v.skid, surf: air ? 'asphalt' : surf, boost: v.boost, scrape: v.scrape, fp: S.cam === 'first' && !W.spec, horn: inp.horn, siren: !!W.siren }, dt);
-  lapUpdate(dt); crowdTick(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt); raceUpdate(dt); tagUpdate(dt); coinTick(dt);
+  audio.update({ vac: !!map.vacuum, rpm: v.rpm, thr: v.thr, load: v.load, speed: v.speed, skid: air ? 0 : v.skid, surf: air ? 'asphalt' : surf, boost: v.boost, scrape: v.scrape, fp: S.cam === 'first' && !W.spec, horn: inp.horn, siren: !!W.siren }, dt);
+  lapUpdate(dt); crowdTick(dt); wreckTick(dt); altWarnTick(dt); hud(); clusterTick++; updateRemotes(dt); netTick(dt); raceUpdate(dt); tagUpdate(dt); coinTick(dt);
   if (S.cam === 'first' && W.car.inter) { if (clusterTick % 3 === 0) drawCluster(); if (clusterTick % 20 === 1) drawScreen(); }
   if (W.mirror && S.cam === 'first' && Q().mirror) { W.mirror.n++; if (W.mirror.n % 3 === 0) { const mc = W.mirror.cam; tmpV.copy(W.car.inter.mirrorPos); tmpV.y += 0.02; W.car.root.localToWorld(tmpV); mc.position.copy(tmpV); W.car.root.getWorldQuaternion(tmpQ); mc.quaternion.copy(tmpQ); mc.rotateX(-0.03); W.car.inter.mirrorMesh.visible = false; renderer.setRenderTarget(W.mirror.rt); renderer.render(W.scene, mc); renderer.setRenderTarget(null); W.car.inter.mirrorMesh.visible = true; if (W.car.inter.mirrorMat.map !== W.mirror.rt.texture) { W.car.inter.mirrorMat.map = W.mirror.rt.texture; W.car.inter.mirrorMat.color.set(0xffffff); W.car.inter.mirrorMat.needsUpdate = true; } } }
   if (S.fps === 'on') { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS · ' + Math.round(v.kmh) + 'km/h' + (air ? ' · ' + Math.round(v.alt) + 'm' : '') + (W.under ? ' · 수중' : ''); fpsAcc = 0; fpsN = 0; } }
@@ -742,7 +845,8 @@ function show(m) {
   mode = m; if (m !== 'drive' && W.under) { W.under = false; W.scene.background = null; sky.visible = S.tod !== 'night'; nightDome.visible = stars.visible = moon.visible = S.tod === 'night'; $('uw').classList.remove('on'); if (audio.ctx) audio.setUnder(false); } $('garage').classList.toggle('hidden', m !== 'garage'); $('mapsel').classList.toggle('hidden', m !== 'mapsel'); $('home').classList.toggle('hidden', m !== 'home'); $('lobby').classList.toggle('hidden', m !== 'lobby'); $('loading').classList.toggle('hidden', m !== 'loading'); $('hud').classList.toggle('hidden', m !== 'drive');
   if (m !== 'drive' && m !== 'loading' && audio.ctx) { for (const rm of REM.values()) if (rm.voice) { audio.remoteDrop(rm.voice); rm.voice = null; } W.siren = false; try { audio.update({ rpm: 0, thr: 0, speed: 0, skid: 0, surf: 'asphalt', boost: 0, scrape: 0, fp: false, horn: false, siren: false }, 0.016); } catch (_) { } audio.stopEngine(); }
   if (m !== 'drive' && m !== 'loading' && TUT) TUT.stop();
-  if (m !== 'drive' && m !== 'loading' && audio.ctx) audio.crowdOn(false);
+  if (m !== 'drive' && m !== 'loading' && audio.ctx) { audio.crowdOn(false); audio.jingle(false); audio.pour(false); }
+  if (m !== 'drive') { $('altWarn').classList.add('hidden'); $('redFlash').classList.remove('on'); altOn = false; if (window.speechSynthesis) window.speechSynthesis.cancel(); }
   if (m !== 'drive') { $('raceHud').classList.add('hidden'); $('rMap').classList.add('hidden'); $('cdown').classList.add('hidden'); $('rWait').classList.add('hidden'); }
   if (SHOWM.has(m)) { frameStage(); idlePrebuild(); renderCoins(); if (m === 'garage') { const sel = $('gPick').querySelector('[aria-pressed=true]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
   checkRotate();
@@ -810,6 +914,7 @@ $('gBack').onclick = () => { audio.stopEngine(); garage.rev = 0; shopId = null; 
 $('msBack').onclick = () => goHome();
 $('msGo').onclick = () => startDrive();
 const ART = {
+  spaceport: `<defs><linearGradient id="asp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1630"/><stop offset=".55" stop-color="#3b5b8c"/><stop offset="1" stop-color="#f0b780"/></linearGradient><linearGradient id="afl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d0"/><stop offset=".4" stop-color="#ffb347"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/></linearGradient></defs><rect width="300" height="150" fill="url(#asp)"/>${Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 53) % 300}" cy="${(i * 37) % 60}" r="${i % 4 ? 0.8 : 1.4}" fill="#fff" opacity=".8"/>`).join('')}<path d="M0 122 H300 V150 H0Z" fill="#4f6b3a"/><path d="M230 122 H300 V150 H210Z" fill="#2e6f8e"/><rect x="40" y="70" width="34" height="52" fill="#c9ccd0"/><rect x="52" y="82" width="10" height="40" fill="#6b737c"/><path d="M118 122 V58 M126 122 V58 M118 66 H126 M118 78 H126 M118 90 H126 M118 102 H126 M118 114 H126" stroke="#c4512a" stroke-width="2.4"/><path d="M152 32 Q158 14 164 32 V88 H152Z" fill="#f2f2ee"/><path d="M152 70 H164 V78 H152Z" fill="#c8102e"/><path d="M148 88 L152 78 V92 Z M168 88 L164 78 V92 Z" fill="#c8102e"/><path d="M152 92 Q158 140 164 92Z" fill="url(#afl)"/><ellipse cx="158" cy="122" rx="40" ry="8" fill="#e9e5dc" opacity=".85"/><ellipse cx="138" cy="118" rx="18" ry="7" fill="#f4f1ea" opacity=".7"/><ellipse cx="182" cy="119" rx="16" ry="6" fill="#f4f1ea" opacity=".7"/><circle cx="262" cy="34" r="11" fill="#d9d6cf"/><circle cx="258" cy="31" r="2.5" fill="#b8b4ac"/>`,
   stadium: `<defs><linearGradient id="ast" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f9fe8"/><stop offset="1" stop-color="#d4ecfc"/></linearGradient></defs><rect width="300" height="150" fill="url(#ast)"/><path d="M-10 70 Q150 30 310 70 V104 H-10Z" fill="#3c424b"/>${Array.from({ length: 6 }, (_, j) => Array.from({ length: 60 }, (_, i) => { const x = i * 5.2 - 4 + (j % 2) * 2.6, t = (x - 150) / 160, y = 70 - 40 * (1 - t * t) * 0.5 + j * 5.2 + 3; return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="3.4" height="3.6" fill="${['#d62828', '#f2f2f2', '#1d4ed8', '#e8c547', '#2f7d4f', '#e07a2e', '#8fb8de'][(i * 7 + j * 3) % 7]}"/>`; }).join('')).join('')}<path d="M-10 66 Q150 22 310 66" fill="none" stroke="#eef0f3" stroke-width="5"/><ellipse cx="150" cy="118" rx="168" ry="36" fill="#9a9da3"/><ellipse cx="150" cy="118" rx="156" ry="30" fill="#34373d"/><ellipse cx="150" cy="118" rx="118" ry="16" fill="#5f9a47"/><path d="M118 106 h64 v-24 h-64z" fill="#0b3d91" stroke="#15181d" stroke-width="3"/><text x="150" y="99" font-size="11" font-weight="800" text-anchor="middle" fill="#ffd200" font-family="sans-serif">ALL DRIVE</text><path d="M60 138 l14 -6 M92 141 l14 -4" stroke="#fff" stroke-width="2"/>`,
   bridges: `<defs><linearGradient id="abr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ec5ea"/><stop offset="1" stop-color="#e2f1fb"/></linearGradient></defs><rect width="300" height="150" fill="url(#abr)"/><path d="M0 70 L60 60 L90 150 H0Z" fill="#6f8a5c"/><path d="M300 66 L230 58 L200 150 H300Z" fill="#6f8a5c"/><path d="M60 60 L105 150 H190 L230 58" fill="#8a7d6a"/><path d="M95 140 Q150 128 205 140 V150 H95Z" fill="#1f5a66"/><path d="M60 62 Q145 92 230 60" fill="none" stroke="#7a4f2c" stroke-width="4"/>${Array.from({ length: 12 }, (_, i) => { const x = 66 + i * 14; const y = 62 + 30 * (4 * ((x - 60) / 170) * (1 - (x - 60) / 170)); return `<path d="M${x} ${y} V${y - 14 + Math.abs(x - 145) * 0.15}" stroke="#2a2724" stroke-width="1"/>`; }).join('')}<path d="M60 26 Q145 62 230 24" fill="none" stroke="#2a2724" stroke-width="2"/><path d="M56 62 V22 M64 62 V22 M226 60 V20 M234 60 V20" stroke="#c23a2b" stroke-width="4"/><path d="M52 24 H68 M222 22 H238" stroke="#c23a2b" stroke-width="3"/>`,
   country: `<defs><linearGradient id="acn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c18a"/><stop offset=".6" stop-color="#fbe2b8"/><stop offset="1" stop-color="#e7d3a8"/></linearGradient></defs><rect width="300" height="150" fill="url(#acn)"/><path d="M0 78 Q60 40 120 66 T240 54 T300 62 V150 H0Z" fill="#6b8a55"/><path d="M0 92 Q80 76 160 88 T300 84 V150 H0Z" fill="#86a65e"/>${[0, 1, 2, 3].map(i => `<path d="M${10 + i * 70} ${112 + (i % 2) * 6} l60 -6 l4 20 l-60 6z" fill="#7fae4a" stroke="#c9b98a" stroke-width="2"/><path d="M${18 + i * 70} ${118 + (i % 2) * 6} l46 -4" stroke="#a8d46a" stroke-width="1.5" stroke-dasharray="2 3"/>`).join('')}<g transform="translate(196 70)"><rect x="-22" y="0" width="44" height="16" fill="#efe9dc"/><rect x="-22" y="0" width="44" height="16" fill="none" stroke="#6b4a2e" stroke-width="2"/><path d="M-34 2 Q-26 -2 -20 -12 H20 Q26 -2 34 2 Q22 -4 0 -4 Q-22 -4 -34 2Z" fill="#3b3f45"/><path d="M-18 -12 H18" stroke="#222" stroke-width="3"/></g><path d="M240 40 V96 M232 46 H248" stroke="#777" stroke-width="2.5"/><path d="M60 98 q60 -10 120 -6" stroke="#333" stroke-width="7" fill="none"/><path d="M60 98 q60 -10 120 -6" stroke="#e8b10e" stroke-width="1" fill="none" stroke-dasharray="5 4"/><circle cx="268" cy="102" r="6" fill="#f4f4f2"/><circle cx="280" cy="104" r="6" fill="#f4f4f2"/>`,
@@ -825,10 +930,14 @@ const ART = {
   airport: `<defs><linearGradient id="aa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16213a"/><stop offset="1" stop-color="#5a6c8e"/></linearGradient></defs><rect width="300" height="150" fill="url(#aa)"/><rect y="98" width="300" height="52" fill="#3a4148"/><path d="M0 150 L120 100 H180 L300 150Z" fill="#26292e"/><path d="M150 104 V150" stroke="#fff" stroke-width="3" stroke-dasharray="10 8"/>${Array.from({ length: 9 }, (_, i) => `<circle cx="${122 - i * 14}" cy="${102 + i * 5.6}" r="1.8" fill="#ffd27a"/><circle cx="${178 + i * 14}" cy="${102 + i * 5.6}" r="1.8" fill="#ffd27a"/>`).join('')}<path d="M40 98 V56 h-8 l4 -12 h14 l4 12 h-8 V98Z" fill="#c8d0dc"/><rect x="34" y="44" width="18" height="8" fill="#7fd0ff"/><path d="M200 50 l40 -6 l18 -8 l6 2 l-12 10 l26 0 l6 -6 l5 0 l-4 10 l-40 6 l-16 14 l-7 0 l6 -14z" fill="#e8edf3"/><rect x="230" y="78" width="70" height="20" fill="#2a3038"/><path d="M230 78 q35 -14 70 0" fill="#3a424c"/>`,
   stunt: `<defs><linearGradient id="at" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ec2ff"/><stop offset="1" stop-color="#d4efff"/></linearGradient></defs><rect width="300" height="150" fill="url(#at)"/><rect y="96" width="300" height="54" fill="#6b7079"/><path d="M0 150 L0 112 Q60 70 120 112 L120 150Z" fill="#e8e8e8" opacity=".9"/><path d="M8 112 Q60 78 112 112" fill="none" stroke="#e33" stroke-width="4" stroke-dasharray="10 8"/><path d="M150 118 L220 82 L220 118Z" fill="#f2b400"/><path d="M150 118 L220 82" stroke="#222" stroke-width="3" stroke-dasharray="8 8"/>${[236, 248, 260, 242, 254, 248].map((x, i) => `<path d="M${x} ${118 - (i > 2 ? 10 : 0) - (i > 4 ? 10 : 0)} q4 -10 0 -14 q-4 4 0 14z" fill="#fff" stroke="#d22" stroke-width="1.5"/>`).join('')}${[60, 80, 170, 190, 280].map(x => `<path d="M${x} 140 l5 -12 l5 12z" fill="#ff7a00"/>`).join('')}<rect x="120" y="126" width="24" height="12" fill="#7b5a44"/><rect x="124" y="114" width="20" height="12" fill="#5a6b7a"/>`,
 };
+const PART = { moon: ['#05060a', '#1a1c24', '#b9b8b4', '#8e8d89', 0], mars: ['#7a4a38', '#d8a47a', '#c7744a', '#8f4a30', 1], mercury: ['#05060a', '#1b1612', '#a8927e', '#7a6656', 0], venus: ['#b07830', '#e8be6a', '#6e5848', '#3e3230', 2], jupiter: ['#7a5a40', '#e2c8a0', '#8f969e', '#5e646c', 3], saturn: ['#5e5e66', '#e8dfc8', '#e8eef6', '#b6c6d8', 4], asteroid: ['#030305', '#0e0f14', '#6e6b68', '#4a4846', 5], sun: ['#ff7a10', '#ffd27a', '#3a1a10', '#1a0a06', 6] };
+function planetArt(id) { const [z, h, g1, g2, k] = PART[id] || PART.moon; const st = Array.from({ length: 22 }, (_, i) => `<circle cx="${(i * 61) % 300}" cy="${(i * 29) % 70}" r="${i % 5 ? 0.7 : 1.3}" fill="#fff" opacity="${k === 0 || k === 5 ? 0.85 : 0}"/>`).join('');
+  const extra = k === 0 ? '<circle cx="232" cy="38" r="16" fill="#3d7fd0"/><path d="M220 32 q8 -6 18 2 q-6 8 -16 4z" fill="#6fae5a"/>' : k === 1 ? '<circle cx="240" cy="30" r="7" fill="#fff8e8" opacity=".9"/>' : k === 2 ? '<path d="M180 118 L214 70 L248 118Z" fill="#4a3a32"/><path d="M206 80 L214 70 L222 80Z" fill="#ff7a20"/><path d="M60 128 q40 -6 80 4" stroke="#ff6a10" stroke-width="3" fill="none"/>' : k === 3 ? '<path d="M0 110 q150 -18 300 0" stroke="#fff" stroke-width="2" opacity=".5" fill="none"/><ellipse cx="150" cy="118" rx="120" ry="10" fill="#9aa2aa"/><circle cx="210" cy="96" r="10" fill="#cfe8ff" opacity=".8"/>' : k === 4 ? '<circle cx="225" cy="44" r="22" fill="#e6d2a6"/><ellipse cx="225" cy="44" rx="44" ry="9" fill="none" stroke="#d9c49a" stroke-width="5" opacity=".9" transform="rotate(-18 225 44)"/>' : k === 5 ? '<circle cx="60" cy="40" r="9" fill="#5a5754"/><circle cx="250" cy="24" r="5" fill="#5a5754"/><path d="M200 20 l30 22" stroke="#ffb060" stroke-width="3"/>' : '<path d="M40 120 Q90 20 140 120" stroke="#ffd060" stroke-width="7" fill="none" opacity=".85"/><path d="M180 122 Q230 50 270 122" stroke="#ffb040" stroke-width="5" fill="none" opacity=".8"/>';
+  return `<defs><linearGradient id="pg${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${z}"/><stop offset="1" stop-color="${h}"/></linearGradient></defs><rect width="300" height="150" fill="url(#pg${id})"/>${st}${extra}<path d="M0 116 Q40 104 80 112 T160 108 T240 114 T300 106 V150 H0Z" fill="${g1}"/><path d="M0 132 Q60 122 120 130 T300 126 V150 H0Z" fill="${g2}"/><ellipse cx="90" cy="128" rx="18" ry="4" fill="#000" opacity=".25"/>`; }
 function renderCards() {
   const lock = false; const sp0 = curSpec();
   if (!lock && !mapOK(sp0, S.mapId)) { S.mapId = homeMap(sp0); save(); }
-  $('cards').innerHTML = MAPS.map(m => `<button class="card" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${(!!lock && m.id !== net.room.map) || !mapOK(sp0, m.id)}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`).join('');
+  $('cards').innerHTML = MAPS.map(m => { const lk = m.planet && !unlocked(m.id); return `<button class="card${lk ? ' locked' : ''}" data-id="${m.id}" aria-pressed="${m.id === S.mapId}" aria-disabled="${(!!lock && m.id !== net.room.map) || !mapOK(sp0, m.id)}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id] || planetArt(m.id)}</svg>${lk ? '<div class="lockOv"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z" fill="#fff"/></svg><span>잠김 · 로켓으로 착륙하면 열려요</span></div>' : ''}<div class="ct"><b>${m.name}</b><small>${m.desc}</small><div class="tags">${m.tags.map(t => `<i>${t}</i>`).join('')}</div></div></button>`; }).join('');
   for (const b of document.querySelectorAll('#todSeg button')) b.setAttribute('aria-pressed', b.dataset.tod === S.tod);
   const sel = $('cards').querySelector('[aria-pressed=true]'); sel && sel.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
@@ -838,10 +947,11 @@ $('todSeg').addEventListener('click', e => { const b = e.target.closest('button'
 // HUD buttons
 $('hReset').onclick = () => { spawnCar(); toast(W.race ? '트랙으로 돌아왔어요' : '다시 출발!', 900); };
 $('hMenu').onclick = openMenu; let paused = false;
-function openMenu() { const mp = net.on; paused = !mp; $('mTitle').textContent = mp ? '메뉴' : '일시정지'; $('mHome').textContent = mp ? '방 나가기 (홈으로)' : '홈으로'; $('menu').classList.remove('hidden'); if (audio.ctx && !mp) audio.ctx.suspend(); }
+function openMenu() { const mp = net.on; paused = !mp; $('mTitle').textContent = mp ? '메뉴' : '일시정지'; $('mHome').textContent = mp ? '방 나가기 (홈으로)' : '홈으로'; $('mGarage').classList.toggle('hidden', mp && net.room.mode !== 'free'); $('menu').classList.remove('hidden'); if (audio.ctx && !mp) audio.ctx.suspend(); }
 function closeMenu() { paused = false; $('menu').classList.add('hidden'); if (audio.ctx) audio.ctx.resume(); }
 $('mResume').onclick = closeMenu;
 $('mHome').onclick = () => { closeMenu(); if (net.on) leaveRoom(); else { detachLights(); goHome(); } };
+$('mGarage').onclick = () => { closeMenu(); detachLights(); if (net.on) { openGarage('lobby'); net.updateMe(myInfo()); } else openGarage('single'); }; // pick another car, then back to the maps (or the room)
 $('camSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setCam(b.dataset.cam); });
 for (const id of ['gSet', 'hSet']) $(id).onclick = () => { syncSettings(); $('settings').classList.remove('hidden'); };
 $('sClose').onclick = () => $('settings').classList.add('hidden');
@@ -874,7 +984,7 @@ let myReady = false; const myInfo = () => ({ name: S.netName, car: S.carId, pain
 const r3 = (x) => Math.round(x * 1000) / 1000, r2 = (x) => Math.round(x * 100) / 100;
 function packState() {
   const v = W.veh, car = W.car, r = car.root; const q = r.quaternion; let f = 0;
-  if (v.brk > 0.1) f |= 1; if (v.gear < 0) f |= 2; if (W.siren) f |= 4; if (car.dumpUp) f |= 16; if (inp.horn) f |= 32;
+  if (v.brk > 0.1) f |= 1; if (v.gear < 0) f |= 2; if (W.siren) f |= 4; if (car.dumpUp) f |= 16; if (inp.horn) f |= 32; if (car.fxOn) f |= 64;
   const ex = v instanceof Heli ? [r2(v.rotor), r2(v.joyX), r2(v.joyY)] : v instanceof Plane ? [r2(v.throttle), r2(v.joyX), r2(v.joyY)] : [r2(v.steer || 0), 0, 0];
   return [Math.round(performance.now()), r2(r.position.x), r2(r.position.y), r2(r.position.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w), r2(v.vx || 0), r2(v.vy || 0), r2(v.vz || 0), r2(v.speed || 0), r3(v.steerAngle || 0), Math.round(v.rpm || 0), r2(v.thr || 0), r2(v.ayLat || 0), r2(v.axLong || 0), f, ...ex, W.map ? W.map.id : ''];
 }
@@ -885,7 +995,7 @@ function remoteFor(p) {
   if (!rm.spec || rm.spec.id !== spec.id || rm.paint !== paint) { if (rm.car) { rm.car.root.parent && rm.car.root.parent.remove(rm.car.root); } rm.car = null; rm.spec = spec; rm.paint = paint; rm.want = true; }
   return rm;
 }
-function dropRemote(id) { const rm = REM.get(id); if (!rm) return; if (rm.blob) { W.scene.remove(rm.blob); rm.blob = null; } if (rm.voice) { audio.remoteDrop(rm.voice); rm.voice = null; } if (rm.car && rm.car.root.parent) rm.car.root.parent.remove(rm.car.root); rm.tag.remove(); REM.delete(id); if (W.map && W.map.dyn) W.map.dyn = W.map.dyn.filter(c => c !== rm.coll); }
+function dropRemote(id) { const rm = REM.get(id); if (!rm) return; if (rm.car) FX.dropCar(rm.car); if (rm.blob) { W.scene.remove(rm.blob); rm.blob = null; } if (rm.voice) { audio.remoteDrop(rm.voice); rm.voice = null; } if (rm.car && rm.car.root.parent) rm.car.root.parent.remove(rm.car.root); rm.tag.remove(); REM.delete(id); if (W.map && W.map.dyn) W.map.dyn = W.map.dyn.filter(c => c !== rm.coll); }
 function syncRemotes(list) { const ids = new Set(); for (const p of list) { if (p.id === net.id) continue; ids.add(p.id); remoteFor(p); } for (const id of [...REM.keys()]) if (!ids.has(id)) dropRemote(id); }
 function buildPendingRemote(dt) { // build at most one remote vehicle at a time so joining never stalls more than one frame
   buildCool -= dt; if (buildCool > 0) return; for (const rm of REM.values()) if (rm.want && !rm.car) { rm.car = buildAny(rm.spec, { paint: rm.paint, interior: false }); rm.car.root.traverse(o => { if (o.isMesh && !(o.material && o.material.transparent)) o.castShadow = true; }); rm.want = false; buildCool = 0.4; return; }
@@ -976,6 +1086,7 @@ function updateRemotes(dt) {
     if (kind === 'car') { for (const w of car.wheels) { w.pivot.position.y = car.dims.wr; w.pivot.rotation.y = w.front ? steerA : 0; w.spin.rotation.x = rm.rot * w.flip; } if (car.inter) car.inter.steer.rotation.z = L(18) * 2.3; }
     else { const pv = { x: px, y: py + (car.dims.wr || 0), z: pz, yaw, pitch: -eul.x, roll: eul.z, wr: car.dims.wr || 0, speed, kmh: speed * 3.6, vLong: speed, steerAngle: steerA, steer: L(18), thr, rpm, ayLat: L(15), axLong: L(16), rotor: L(18), throttle: L(18), joyX: L(19), joyY: L(20), prop: rm.rot * 0.2 + now * 0.06 * L(18), q: [lerpQ.x, lerpQ.y, lerpQ.z, lerpQ.w], w: [0, 0, 0], wheels: [{ rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }] };
       if (kind === 'heli') pv.y = py; car.dumpUp = !!(f & 16); car.animate(pv, dt, false, S.tod === 'night'); }
+    car.fxOn = !!(f & 64); if (kind === 'car') car.dumpUp = !!(f & 16); FX.tickCar(car, dt, false, fxOf(rm.spec));
     car.root.position.set(px, py, pz); car.root.quaternion.copy(lerpQ);
     if (!rm.blob || rm.blobCar !== car) { if (rm.blob) W.scene.remove(rm.blob); rm.blob = makeBlob(car); rm.blobCar = car; W.scene.add(rm.blob); }
     if (kind === 'boat' || kind === 'sub') rm.blob.visible = false; else { const gy = map.height(px, pz); placeBlob(rm.blob, car, px, gy, pz, yaw, Math.max(0, py - gy)); }
@@ -1044,7 +1155,7 @@ for (const el of document.querySelectorAll('[data-mpback]')) el.onclick = () => 
 $('mpCreate').onclick = () => { mpName(); mpView('mpNew'); renderNew(); };
 $('mpJoin').onclick = () => { mpName(); mpView('mpIn'); $('jCode').value = ''; setTimeout(() => $('jCode').focus(), 60); };
 function renderNew() {
-  const maps = MAPS; if (!NM.map || !maps.find(m => m.id === NM.map)) NM.map = maps[0].id; $('nmMaps').parentElement.classList.toggle('hidden', NM.mode === 'race');
+  const maps = MAPS.filter(m => !m.solo); if (!NM.map || !maps.find(m => m.id === NM.map)) NM.map = maps[0].id; $('nmMaps').parentElement.classList.toggle('hidden', NM.mode === 'race');
   for (const [id, key] of [['nmMode', 'mode'], ['nmSize', 'size'], ['nmTime', 'time'], ['nmTod', 'tod']]) for (const b of $(id).children) b.setAttribute('aria-pressed', String(NM[key]) === b.dataset.v);
   $('nmTimeRow').classList.toggle('hidden', NM.mode !== 'tag'); $('nmSizeHint').textContent = NM.mode === 'race' ? '경기장에서 2바퀴 · 모두 들어오고 준비하면 출발해요' : NM.mode === 'tag' ? '룰렛으로 경찰 반, 도둑 반 · 홀수면 1명 관전' : '최대 인원 · 언제 들어와도 바로 같이 달려요';
   $('nmMaps').innerHTML = maps.map(m => `<button data-id="${m.id}" aria-pressed="${m.id === NM.map}"><svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice">${ART[m.id]}</svg><span>${m.name}</span></button>`).join('');
@@ -1321,7 +1432,7 @@ addEventListener('pagehide', () => { save(); net.leave(true); });
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
   if (SHOWM.has(mode)) { renderer.toneMappingExposure = 0.95; garageUpdate(dt); render(garage.scene, garage.cam); }
-  else if (mode === 'drive') { if (!paused || net.on) driveUpdate(dt); clouds.position.copy(W.cam.position); clouds.visible = !W.under; clouds.material.uniforms.uT.value = W.time; autoRes(dt); render(W.scene, W.cam); } // resize before drawing: a resize after the draw clears the canvas for a frame (black flash)
+  else if (mode === 'drive') { if (!paused || net.on) driveUpdate(dt); clouds.position.copy(W.cam.position); clouds.visible = !W.under && !(W.map && W.map.skyMode); clouds.material.uniforms.uT.value = W.time; autoRes(dt); render(W.scene, W.cam); } // resize before drawing: a resize after the draw clears the canvas for a frame (black flash)
 }
 // boot
 (async () => {
@@ -1330,5 +1441,5 @@ function loop(t) {
   requestAnimationFrame(loop);
   TUT = makeTutorial({ W, S, $, net, audio, save, toast, resetProps: () => W.map && resetProps(W.map),
     teleport: (x, z, yaw) => { const v = W.veh, m = W.map; if (!v || !m) return; v.reset(x, m.height(x, z), z, yaw); W.camYaw = yaw; W.look.yaw = W.look.pitch = 0; if (W.car.repair) W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); placeCamera(true); } });
-  window.__game = { get tut() { return TUT; }, net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; }, get mode() { return mode; } };
+  window.__game = { get tut() { return TUT; }, THREE, travel, net, REM, W, S, ALL, audio, startDrive, show, setCam, spawnCar, inp, touch, applyTOD, renderer, selectCar, carCache, garage, backToShowroom, keys, hornPress, RP, RES, PROG, LOADED, renderLobby, openGarage, renderNew, mpView, renderCards, get myReady() { return myReady; }, get mode() { return mode; }, FX, fxPress, fxOf };
 })();

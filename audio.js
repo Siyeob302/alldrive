@@ -75,6 +75,14 @@ export class AudioFX {
       for (const n of [ns, e.am, e.sub, e.tur, n2, e.tail]) n.start(0); out.gain.setTargetAtTime(0.95, c.currentTime, 0.3); return;
     }
     if (cfg.type === 'none') { e.none = true; return; } // paddled / unpowered
+    if (cfg.type === 'rocket') { // rocket roar: deep rumble + broadband roar + crackle, all following thrust (muffled in vacuum)
+      e.rocket = true; e.big = cfg.big ? 1 : 0; e.ign = 0; const src = (rate = 1) => { const n = keep(c.createBufferSource()); n.buffer = this.noiseBuf; n.loop = true; n.playbackRate.value = rate; return n; };
+      const n1 = src(0.55), lp1 = c.createBiquadFilter(); lp1.type = 'lowpass'; lp1.frequency.value = 400; lp1.Q.value = 0.5; e.rlp = lp1; e.roar = c.createGain(); e.roar.gain.value = 0; n1.connect(lp1).connect(e.roar).connect(out);
+      const n2 = src(0.8), bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 0.5; e.hiss = c.createGain(); e.hiss.gain.value = 0; n2.connect(bp).connect(e.hiss).connect(out);
+      e.sub = keep(c.createOscillator()); e.sub.type = 'sawtooth'; e.sub.frequency.value = e.big ? 31 : 44; const sl = c.createBiquadFilter(); sl.type = 'lowpass'; sl.frequency.value = 110; e.subG = c.createGain(); e.subG.gain.value = 0; e.sub.connect(sl).connect(e.subG).connect(out);
+      const n3 = src(1.3), hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400; e.crk = c.createGain(); e.crk.gain.value = 0; n3.connect(hp).connect(e.crk).connect(out);
+      for (const n of [n1, n2, e.sub, n3]) n.start(0); out.gain.setTargetAtTime(1, c.currentTime, 0.2); return;
+    }
     if (cfg.type === 'turbine' || cfg.type === 'drone') { // jet turbine (fan + core whine + low roar) or drone props (detuned buzz): tonal only, no noise
       e.tone = cfg.type; e.spool = 0; const osc = (type) => { const o = keep(c.createOscillator()); o.type = type; const g = c.createGain(); g.gain.value = 0; o.connect(g); o.start(); return { o, g }; };
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cfg.type === 'drone' ? 2600 : 5200; lp.connect(out); e.tlp = lp;
@@ -151,6 +159,11 @@ export class AudioFX {
     } else if (e && e.heli) {
       const r = clamp(s.rpm / 100, 0, 1); const bpf = 4 * 6.6 * r; e.am.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05); e.sub.frequency.setTargetAtTime(Math.max(0.5, bpf), t, 0.05);
       e.thump.gain.setTargetAtTime(r * (0.25 + s.thr * 0.6), t, 0.08); e.subG.gain.setTargetAtTime(r * (0.55 + s.thr * 0.6), t, 0.08); e.tur.frequency.setTargetAtTime(800 + r * 4600, t, 0.2); e.turG.gain.setTargetAtTime(r * 0.03, t, 0.2); e.hiss.gain.setTargetAtTime(r * 0.07, t, 0.1); e.tail.frequency.setTargetAtTime(30 + r * 85, t, 0.1); e.tailG.gain.setTargetAtTime(r * 0.03, t, 0.1);
+    } else if (e && e.rocket) {
+      const th = clamp(s.thr || 0, 0, 1); e.ign += (th - e.ign) * clamp(dt * 5, 0, 1); const g = e.ign, vac = s.vac ? 0.28 : 1;
+      e.roar.gain.setTargetAtTime(g * (0.95 + e.big * 0.35) * vac, t, 0.06); e.rlp.frequency.setTargetAtTime(s.vac ? 170 : 240 + g * 520, t, 0.1);
+      e.hiss.gain.setTargetAtTime(g * 0.11 * vac * vac, t, 0.06); e.subG.gain.setTargetAtTime(g * (0.32 + e.big * 0.18) * vac, t, 0.08);
+      e.crk.gain.setTargetAtTime(Math.random() < 0.35 ? g * 0.05 * vac * vac : 0.0, t, 0.008);
     } else if (e && e.none) { /* silent */
     } else if (e && e.tone) {
       const T = e.t; e.spool += (clamp(Math.abs(s.thr), 0, 1) - e.spool) * clamp(dt * (e.tone === 'drone' ? 6 : 0.55), 0, 1); const N = e.tone === 'drone' ? clamp(s.rpm / 100, 0, 1) : 0.22 + 0.78 * e.spool;
@@ -250,7 +263,42 @@ AudioFX.prototype.setListener = function (p, f, u) {
   if (L.positionX) { L.positionX.setTargetAtTime(p.x, t, 0.02); L.positionY.setTargetAtTime(p.y, t, 0.02); L.positionZ.setTargetAtTime(p.z, t, 0.02); L.forwardX.setTargetAtTime(f.x, t, 0.02); L.forwardY.setTargetAtTime(f.y, t, 0.02); L.forwardZ.setTargetAtTime(f.z, t, 0.02); L.upX.setTargetAtTime(u.x, t, 0.02); L.upY.setTargetAtTime(u.y, t, 0.02); L.upZ.setTargetAtTime(u.z, t, 0.02); }
   else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
 };
-AudioFX.prototype.bell = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [f, g0, d] of [[2950, 0.16, 0.9], [4380, 0.07, 0.5], [6120, 0.03, 0.3]]) for (const dt of [0, 0.16]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; const g = c.createGain(); g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(g0, t + dt + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + d); o.connect(g).connect(this.fx); o.start(t + dt); o.stop(t + dt + d + 0.05); } };
+AudioFX.prototype.bell = function () { // bicycle bell: "딸랑딸랑" - two rings, each a quick double strike of a small steel dome
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; if (this._bellT && t0 - this._bellT < 0.5) return; this._bellT = t0;
+  const out = c.createGain(); out.gain.value = 0.9; out.connect(this.fx);
+  const parts = [[2240, 0.15, 1.1], [3560, 0.075, 0.7], [5310, 0.04, 0.45], [7150, 0.018, 0.25]];
+  for (const [st, k] of [[0, 1], [0.055, 0.55], [0.3, 0.95], [0.355, 0.5]]) { const t = t0 + st;
+    for (const [f, g0, d] of parts) for (const det of [-3.5, 3.5]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f + det * (f / 2240); const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(g0 * k * 0.5, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.05); }
+    const n = c.createBufferSource(); n.buffer = this.noiseBuf || (this.noiseBuf = (() => { const b = c.createBuffer(1, c.sampleRate, c.sampleRate); const a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; return b; })()); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 4800; bp.Q.value = 2; const ng = c.createGain(); ng.gain.setValueAtTime(0.12 * k, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.012); n.connect(bp).connect(ng).connect(out); n.start(t, Math.random() * 0.5); n.stop(t + 0.03); }
+  setTimeout(() => { try { out.disconnect(); } catch (_) { } }, 1800);
+};
+AudioFX.prototype.tick = function (on) { // indicator relay: tick ... tock
+  if (!this.ctx) return; const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = on ? 1650 : 1250; const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  const o2 = c.createOscillator(); o2.type = 'sine'; o2.frequency.value = on ? 420 : 330; const g2 = c.createGain(); g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.07, t + 0.002); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+  o.connect(g).connect(this.cabin); o2.connect(g2).connect(this.cabin); o.start(t); o.stop(t + 0.05); o2.start(t); o2.stop(t + 0.06);
+};
+AudioFX.prototype.clack = function (k = 1) { // board pop / landing: a wooden clack with a little thump
+  if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [f, g0, d] of [[1050, 0.16, 0.05], [2300, 0.08, 0.03], [180, 0.22, 0.09]]) { const o = c.createOscillator(); o.type = f > 500 ? 'triangle' : 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + d); const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(g0 * k, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(this.fx); o.start(t); o.stop(t + d + 0.02); }
+};
+AudioFX.prototype.shutter = function () { // camera click
+  if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [d, f] of [[0, 2600], [0.07, 1900]]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(f, t + d); o.frequency.exponentialRampToValueAtTime(f * 0.4, t + d + 0.02); const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.06, t + d + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.03); o.connect(g).connect(this.fx); o.start(t + d); o.stop(t + d + 0.05); }
+};
+AudioFX.prototype.pour = function (on, k = 1) { // dirt or concrete sliding out: a low tumbling rumble (no hiss)
+  if (!this.ctx) return; const c = this.ctx, t = c.currentTime;
+  if (!this._pour) { const n = c.createBufferSource(); n.buffer = this.noiseBuf || (this.noiseBuf = (() => { const b = c.createBuffer(1, c.sampleRate, c.sampleRate); const a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; return b; })()); n.loop = true;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 0.7; const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 420; const am = c.createGain(); am.gain.value = 0.6; const lfo = c.createOscillator(); lfo.frequency.value = 7; const lg = c.createGain(); lg.gain.value = 0.35; lfo.connect(lg).connect(am.gain); const g = c.createGain(); g.gain.value = 0; n.connect(lp).connect(lp2).connect(am).connect(g).connect(this.fx); n.start(); lfo.start(); this._pour = { g, n, lfo }; }
+  this._pour.g.gain.setTargetAtTime(on ? 0.55 * k : 0, t, on ? 0.15 : 0.35);
+};
+AudioFX.prototype.jingle = function (on) { // ice-cream van tune (an original little melody, music-box timbre), loops while on
+  if (!this.ctx) return; const c = this.ctx; clearTimeout(this._jT); if (this._jG) { const g = this._jG; g.gain.setTargetAtTime(0, c.currentTime, 0.08); setTimeout(() => { try { g.disconnect(); } catch (_) { } }, 600); this._jG = null; } if (!on) return;
+  const g = c.createGain(); g.gain.value = 0.55; g.connect(this.fx); this._jG = g;
+  const N = { C5: 523.3, D5: 587.3, E5: 659.3, F5: 698.5, G5: 784, A5: 880, B4: 493.9, C6: 1046.5, G4: 392 }; const q = 0.22;
+  const mel = [['E5', 1], ['G5', 1], ['C6', 1], ['G5', 1], ['A5', 1], ['G5', 1], ['E5', 2], ['F5', 1], ['A5', 1], ['G5', 1], ['F5', 1], ['E5', 1], ['D5', 1], ['C5', 2], ['E5', 1], ['G5', 1], ['C6', 1], ['A5', 1], ['G5', 1], ['E5', 1], ['F5', 1], ['D5', 1], ['C5', 1], ['E5', 1], ['D5', 1], ['B4', 1], ['C5', 3], [null, 1]];
+  const play = () => { if (this._jG !== g) return; let t = c.currentTime + 0.05;
+    for (const [n, len] of mel) { if (n) for (const [mul, a, d] of [[1, 0.16, 0.9], [2, 0.05, 0.4], [3.01, 0.025, 0.25]]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = N[n] * mul; const e = c.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(a, t + 0.004); e.gain.exponentialRampToValueAtTime(0.0001, t + d * Math.max(1, len * 0.7)); o.connect(e).connect(g); o.start(t); o.stop(t + d * Math.max(1, len * 0.7) + 0.05); } t += q * len; }
+    this._jT = setTimeout(play, (t - c.currentTime) * 1000 - 40); };
+  play();
+};
 AudioFX.prototype.airbrake = function () { if (!this.ctx) return; this.burst(0.7, 6000, 2500, 'highpass', 0.18, 0.7); };
 AudioFX.prototype.setUnder = function (on) { if (!this.ctx || !this.uwF) return; this.uwF.frequency.setTargetAtTime(on ? 650 : 22000, this.ctx.currentTime, 0.08); };
 AudioFX.prototype.ping = function () { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [d, g0] of [[0, 0.22], [0.9, 0.08], [1.8, 0.03]]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(1480, t + d); o.frequency.exponentialRampToValueAtTime(1320, t + d + 0.9); const g = c.createGain(); g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(g0, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + d + 1.1); o.connect(g).connect(this.fx); o.start(t + d); o.stop(t + d + 1.2); } };
@@ -327,4 +375,30 @@ AudioFX.prototype.cheer = function (a = 1) {
   if (B.cheer && (!this._cheerT || t - this._cheerT > 1.2)) { this._cheerT = t; const s = c.createBufferSource(); s.buffer = B.cheer; s.playbackRate.value = 0.94 + Math.random() * 0.12; const g = c.createGain(); g.gain.value = 1.1 * a; s.connect(g).connect(cr.bus); s.start(t); }
   if (cr.mu) { const g = cr.mu.g.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.9 + 0.7 * a, t, 0.15); g.setTargetAtTime(0.9, t + 2.5, 1.2); }
   this.clap(0.5 + 0.5 * a, 2.5 + a * 2);
+};
+AudioFX.prototype.warnTone = function () { // cockpit master warning: hi-lo-hi-lo
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; const g = c.createGain(); g.gain.value = 0.16; g.connect(this.fx);
+  [[1180, 0], [880, 0.16], [1180, 0.32], [880, 0.48]].forEach(([f, d]) => { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; const e = c.createGain(); const t = t0 + d; e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(1, t + 0.01); e.gain.setValueAtTime(1, t + 0.12); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.15); o.connect(lp).connect(e).connect(g); o.start(t); o.stop(t + 0.17); });
+  setTimeout(() => { try { g.disconnect(); } catch (_) { } }, 1200);
+};
+
+AudioFX.prototype.chime = function () { // landing success: a bright rising arpeggio
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; const g = c.createGain(); g.gain.value = 0.2; g.connect(this.fx);
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => { const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f; const e = c.createGain(); const t = t0 + i * 0.1; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.9, t + 0.015); e.gain.exponentialRampToValueAtTime(0.001, t + 0.9); o.connect(e).connect(g); o.start(t); o.stop(t + 0.95); });
+  setTimeout(() => { try { g.disconnect(); } catch (_) { } }, 1800);
+};
+AudioFX.prototype.whoosh = function () { // passing between worlds: a soft rising swish
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; const n = c.createBufferSource(); n.buffer = this.noiseBuf; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; bp.frequency.setValueAtTime(300, t0); bp.frequency.exponentialRampToValueAtTime(2600, t0 + 0.6);
+  const g = c.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.35, t0 + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.9); n.connect(bp).connect(g).connect(this.fx); n.start(t0); n.stop(t0 + 1);
+};
+AudioFX.prototype.step = function (surf, run) { // footsteps: soft thud + surface texture (grass swish, gravel crunch, snow squeak, hard clicks)
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; const n = c.createBufferSource(); n.buffer = this.noiseBuf; n.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = c.createBiquadFilter(); const soft = surf === 'grass' || surf === 'sand' || surf === 'snow' || surf === 'dirt'; f.type = surf === 'gravel' || surf === 'dirtroad' ? 'bandpass' : soft ? 'lowpass' : 'highpass'; f.frequency.value = surf === 'gravel' ? 2400 : surf === 'snow' ? 1500 : soft ? 900 : 1400; f.Q.value = 0.8;
+  const g = c.createGain(); const v = (run ? 0.2 : 0.11) * (soft ? 0.8 : 1); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.001, t0 + (surf === 'gravel' || surf === 'snow' ? 0.14 : 0.08));
+  n.connect(f).connect(g).connect(this.fx); n.start(t0, Math.random() * 1.5); n.stop(t0 + 0.2);
+  const o = c.createOscillator(), og = c.createGain(); o.frequency.setValueAtTime(110, t0); o.frequency.exponentialRampToValueAtTime(55, t0 + 0.06); og.gain.setValueAtTime(run ? 0.18 : 0.1, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.07); o.connect(og).connect(this.fx); o.start(t0); o.stop(t0 + 0.08);
+};
+AudioFX.prototype.swish = function (k = 1) { // a jump / a swimming stroke
+  if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime; const n = c.createBufferSource(); n.buffer = this.noiseBuf; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9; bp.frequency.setValueAtTime(500, t0); bp.frequency.exponentialRampToValueAtTime(1600, t0 + 0.2);
+  const g = c.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.12 * k, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3); n.connect(bp).connect(g).connect(this.fx); n.start(t0); n.stop(t0 + 0.32);
 };

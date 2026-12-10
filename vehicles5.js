@@ -5,6 +5,7 @@ import { TEX, clamp, lerp } from './util.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js';
 import { buildRider, H } from './vehicles2.js';
+import { buildCockpit } from './cockpit.js';
 import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js';
 const { loft, box, V, emissive, tireGeo, discGeo, finish, truckFront, rrShape } = H;
 
@@ -418,7 +419,9 @@ function buildJumbo(spec, opt) {
     for (const f of fans) f.rotation.z -= dt * (4 + (v.thr || 0) * 40); for (const w of wheels) w.rotation.x = v.wheels ? v.wheels[0].rot : 0;
     const up = v.onGround === false && (v.alt || 0) > 12; gearK = clamp(gearK + (up ? -dt * 0.4 : dt * 0.5), 0, 1); for (const gl of gear) { gl.g.scale.y = 0.05 + 0.95 * gearK; gl.g.visible = gearK > 0.02; }
     yoke.rotation.z = -(v.joyX || 0) * 0.6; strobe.emissiveIntensity = (ft % 1.2) < 0.06 ? 9 : 0.2; beacon.emissiveIntensity = (ft % 1.0) < 0.12 ? 5 : 0.3; red.emissiveIntensity = green.emissiveIntensity = night ? 3 : 1.4; void cabin;
+    ck.update(v, fp, dt); panel.visible = yoke.visible = !fp;
   } };
+  const ck = buildCockpit('airliner', V(0.6, 7.05, 26.4)); root.add(ck.group);
   return finish(spec, { root, body, paint, deform: [], glass: std({ transparent: true, opacity: 0.4 }), lampGroups, lamps: { head: [land], tail: [red, green], rev: [] }, extra });
 }
 
@@ -460,14 +463,16 @@ function buildJet(spec, opt) {
   const sb = box(0.08, 0.08, 0.08, strobe); sb.position.set(0, 4.6, -5.6); body.add(sb);
   body.add(vcMesh(parts, { rough: 0.35, metal: 0.3 }));
   let ft = 0, gearK = 1;
-  const extra = { inter: interStub(V(0, 2.78, 2.65), { steer: stick, cluster: cl, accent: std({ emissive: 0x40c8ff }), hideInFP: [pilot.head, pilot.parts.torso] }), rider: pilot, animate(v, dt, fp, night) {
+  const extra = { inter: interStub(V(0, 2.93, 2.65), { steer: stick, cluster: cl, accent: std({ emissive: 0x40c8ff }), hideInFP: [pilot.head, pilot.parts.torso] }), rider: pilot, animate(v, dt, fp, night) {
     root.position.set(v.x, v.y, v.z); const q = v.q || [0, 0, 0, 1]; root.quaternion.set(q[0], q[1], q[2], q[3]); ft += dt; const thr = v.thr || 0;
     flameM.opacity = clamp((thr - 0.55) * 2.2, 0, 0.9) * (0.85 + Math.random() * 0.15); coreM.opacity = clamp(thr * 1.2, 0, 0.8); flame.scale.set(1, 0.7 + thr * 0.5 + Math.random() * 0.1, 1); flame.visible = flameM.opacity > 0.02; core.visible = coreM.opacity > 0.02;
     const up = v.onGround === false && (v.alt || 0) > 6; gearK = clamp(gearK + (up ? -dt * 0.8 : dt), 0, 1); for (const gr of gear) { gr.g.scale.y = 0.05 + 0.95 * gearK; gr.g.visible = gearK > 0.03; gr.w.rotation.x = v.wheels ? v.wheels[0].rot : 0; }
     stick.rotation.set((v.joyY || 0) * 0.35, 0, -(v.joyX || 0) * 0.4); strobe.emissiveIntensity = (ft % 1.1) < 0.06 ? 9 : 0.2; red.emissiveIntensity = green.emissiveIntensity = night ? 3 : 1.2;
     root.updateMatrixWorld(true); pilot.pose({ hip: V(0, 1.55, 2.35), neck: V(0, 2.25, 2.62), hands: [V(0.22, 1.75, 2.95), V(-0.06, 1.8, 3.5)], feet: [V(0.14, 1.25, 3.85), V(-0.14, 1.25, 3.85)], kneeOut: 0.12, headPitch: 0.05 });
     pilot.head.visible = pilot.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) pilot.parts[k].visible = !fp;
+    ck.update(v, fp, dt); panel.visible = stick.visible = pilot.group.visible = !fp;
   } };
+  const ck = buildCockpit('fighter', V(0, 2.93, 2.65)); root.add(ck.group);
   return finish(spec, { root, body, paint, deform: [fm], glass: can.material, lampGroups, lamps: { head: [land], tail: [red, green], rev: [] }, extra });
 }
 
@@ -511,7 +516,8 @@ function buildHaul(spec, opt) {
   const bed = new THREE.Group(); bed.position.set(0, 3.25, -5.6); body.add(bed);
   const prof = [[-2.0, 0.2], [0, 0], [10.0, 0], [10.2, 4.3], [13.0, 4.55], [13.0, 4.9], [9.6, 4.9], [-1.2, 3.6], [-2.4, 3.2]];
   const bg = sideProfile(prof.map(([z, y]) => [z, y]), 8.8); const bm = new THREE.Mesh(bg, paint); bm.castShadow = true; bm.receiveShadow = true; bed.add(bm);
-  const inner = box(8.2, 0.08, 9.6, std({ color: 0x7a6a55, roughness: 0.95 })); inner.position.set(0, 3.0, 4.3); inner.rotation.x = -0.12; bed.add(inner); // load floor look from above
+  const inner = box(8.2, 0.08, 9.6, std({ color: 0x7a6a55, roughness: 0.95 })); inner.position.set(0, 3.0, 4.3); inner.rotation.x = -0.12; bed.add(inner);
+  const load = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0x6e4d2e, roughness: 1, flatShading: true })); load.scale.set(3.7, 2.0, 4.5); load.position.set(0, 2.85, 4.6); load.castShadow = true; bed.add(load); const tip = new THREE.Object3D(); tip.position.set(0, 1.6, -0.6); bed.add(tip); // load floor look from above
   const BR = []; for (const s of [1, -1]) { for (let i = 0; i < 6; i++) BR.push(BX(0.18, 3.6, 0.35, s * 4.46, 1.9, -0.6 + i * 2.0, 0xd9a000)); BR.push(BX(0.22, 0.3, 11.5, s * 4.48, 3.75, 4.0, 0xd9a000)); }
   for (const s of [1, -1]) BR.push(BX(0.6, 0.6, 1.0, s * 3.6, -0.2, 0.2, D)); bed.add(vcMesh(BR, { rough: 0.5, metal: 0.25 }));
   const tl = canvasTex(512, 128, (x, w, h) => { x.clearRect(0, 0, w, h); x.fillStyle = '#16181b'; x.font = '900 104px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('TITAN', w / 2, h / 2 + 6); }); const tm = std({ map: tl, transparent: true, alphaTest: 0.4 });
@@ -533,7 +539,7 @@ function buildHaul(spec, opt) {
   const seat = box(0.6, 0.14, 0.6, dark); seat.position.set(3.0, 5.25, 4.6); body.add(seat); const sb = box(0.6, 0.8, 0.12, dark); sb.position.set(3.0, 5.7, 4.25); body.add(sb); const dash = box(2.4, 0.5, 0.5, dark); dash.position.set(3.0, 5.55, 6.25); body.add(dash);
   const dv = HOOK.seat({ group: body }, { hip: V(3.0, 5.42, 4.6), head: V(3.0, 6.22, 4.72), sw0: swg, R: 0.22, hz: 0.02, suit: 0xff7a00, suit2: 0x2a3550, feet: [V(3.12, 5.0, 5.55), V(2.88, 5.0, 5.55)] }, spec); swg.userData.drv = dv;
   P.length = 0; const cl = canvasScreen(512, 200); let tilt = 0;
-  const extra = { dumpUp: false, inter: interStub(V(3.0, 6.55, 4.85), { steer: swg, cluster: cl }), animate(v, dt) {
+  const extra = { dumpUp: false, pourRig: { mode: 'bed', tip, load, loadS: [3.7, 2.0, 4.5], left: 1, tilt: () => tilt, at: 0.45, rate: 0.12, vol: 2.4, spread: 3.2 }, inter: interStub(V(3.0, 6.55, 4.85), { steer: swg, cluster: cl }), animate(v, dt) {
     truckAnim(root, v); spinWheels(wheels, v); swg.rotation.z = (v.steer || 0) * 2.6; amber.emissiveIntensity = (performance.now() / 1000) % 0.8 < 0.4 ? 2.4 : 0.3;
     tilt = lerp(tilt, this && this.dumpUp ? 0.85 : 0, 1 - Math.exp(-dt * 0.6)); bed.rotation.x = -tilt; flag.rotation.y = Math.sin(performance.now() / 300) * 0.25;
   } };
@@ -713,7 +719,7 @@ function buildKick(spec, opt) {
   const fender = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.07, 18, 1, true, -0.2, 2.0), paint); fender.rotation.z = Math.PI / 2; fender.position.set(0, 0.11, -0.43); body.add(fender);
   const tail = emissive(0xff1a1a, 0.4); const tl = box(0.05, 0.02, 0.015, tail); tl.position.set(0, 0.2, -0.56); body.add(tl); lampGroups.push({ g: tl, mats: [tail], kind: 'tail', c: tl.position.clone() });
   P.push(rodG(V(0.06, 0.12, -0.2), V(0.11, 0.02, -0.28), 0.008, 0x2a2c30)); body.add(vcMesh(P));
-  const rider = buildRider({ suit: 0x23395b, suit2: 0x2a2f3a, helmet: new THREE.Color(opt.paint || spec.paints[0]).getHex(), kind: 'cyclist' }); body.add(rider.group);
+  const rider = buildRider({ suit: 0xf2f2ee, suit2: 0x3d5a80, helmet: new THREE.Color(opt.paint || spec.paints[0]).getHex(), cap: 0xffffff, hat: 'helmet', shoe: 0x22252b, sole: 0xf4f4f2, hair: 0x2b1d14, kind: 'street' }); body.add(rider.group);
   const cl = canvasScreen(512, 200); const st = { lean: 0 };
   const extra = { inter: interStub(V(0, 1.62, -0.02), { steer, cluster: cl, hideInFP: [rider.head, rider.parts.torso] }), rider, animate(v, dt, fp) {
     const ln = leanOf(st, v, dt, 1.0, 0.5); root.position.set(v.x, v.y - v.wr, v.z); root.rotation.set(-(v.pitch || 0) * 0.4, v.yaw, ln, 'YXZ');
@@ -734,14 +740,18 @@ function buildSkate(spec, opt) {
   P.push(BX(0.16, 0.04, 0.4, 0, 0.088, 0, 0x1a1b1e), CY(0.025, 0.025, 0.07, 12, 0.06, 0.05, -0.22, 0x2a2c30, 0, Math.PI / 2)); body.add(vcMesh(P, { metal: 0.5, rough: 0.35 }));
   const led = emissive(0x40c8ff, 1.2); const ls = box(0.12, 0.006, 0.36, led); ls.position.set(0, 0.066, 0); body.add(ls);
   const wheels = []; for (const z of [0.27, -0.27]) for (const s of [1, -1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.045, 18), urethane); w.rotation.z = Math.PI / 2; const g = new THREE.Group(); g.position.set(s * 0.115, 0.05, z); g.add(w); body.add(g); wheels.push({ g, front: z > 0 }); }
-  const rider = buildRider({ suit: 0x2f7d4f, suit2: 0x23395b, helmet: 0xf2f2f2, kind: 'cyclist' }); rider.group.rotation.y = -Math.PI / 2; body.add(rider.group);
+  const rider = buildRider({ suit: 0x23262c, suit2: 0x5d7fae, cap: 0xd62828, shoe: 0xd62828, sole: 0xf4f4f2, hair: 0x2b1d14, skin: 0xd6a07a, kind: 'street' }); rider.group.rotation.y = -Math.PI / 2; body.add(rider.group);
   const remote = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.1, 0.035), std({ color: 0x1a1b1e })); body.add(remote);
   const cl = canvasScreen(512, 200); const st = { lean: 0 }; const steer = new THREE.Group(); body.add(steer);
   const extra = { inter: interStub(V(0, 1.58, 0), { steer, cluster: cl, hideInFP: [rider.head, rider.parts.torso] }), rider, animate(v, dt, fp) {
-    const ln = leanOf(st, v, dt, 1.1, 0.45); root.position.set(v.x, v.y - v.wr, v.z); root.rotation.set(-(v.pitch || 0) * 0.3, v.yaw, ln * 0.6, 'YXZ');
+    const ln = leanOf(st, v, dt, 1.1, 0.45); root.position.set(v.x, v.y - v.wr, v.z);
+    // ollie: the tail snaps down (nose up), the board levels out, knees tuck while airborne
+    const o = this && this.ollie > 0 ? this.ollie : 0; if (o) this.ollie = Math.max(0, o - dt); const u = o ? 1 - o / 0.55 : 1;
+    const pop = o ? (u < 0.16 ? Math.sin(u / 0.16 * Math.PI / 2) : Math.max(0, 1 - (u - 0.16) / 0.3)) : 0, tuck = o ? Math.sin(Math.min(1, u / 0.8) * Math.PI) : 0;
+    root.rotation.set(-(v.pitch || 0) * 0.3 - pop * 0.36, v.yaw, ln * 0.6, 'YXZ');
     const w = v.wheels || []; for (const q of wheels) q.g.rotation.x = ((q.front ? w[0] : w[2]) || { rot: 0 }).rot || 0;
     // rider is turned sideways: local +x = board nose (+z), local +z = board's left (−x)
-    const sway = Math.sin(performance.now() / 600) * 0.015; rider.pose({ hip: V(0.01, 0.97, sway), neck: V(0.05, 1.5, 0.04 + ln * 0.3), hands: [V(0.42, 1.02, 0.12), V(-0.36, 0.98, 0.1)], feet: [V(0.21, 0.15, 0), V(-0.22, 0.15, 0)], knee: [0.05, 0.25, 1], elbow: [0.8, -1, 0.2], headPitch: 0.05, footPitch: 0 });
+    const sway = Math.sin(performance.now() / 600) * 0.015; rider.pose({ hip: V(0.01, 0.97 - tuck * 0.16, sway), neck: V(0.06 + tuck * 0.05, 1.5 - tuck * 0.18, 0.04 + ln * 0.3), hands: [V(0.42, 1.02, 0.12), V(-0.36, 0.98, 0.1)], feet: [V(0.21, 0.15, 0), V(-0.22, 0.15, 0)], knee: [0.05, 0.25, 1], elbow: [0.8, -1, 0.2], headPitch: 0.05, footPitch: 0 });
     rider.group.updateMatrixWorld(true); const hp = rider.parts.hR.getWorldPosition(V(0, 0, 0)); remote.position.copy(body.worldToLocal(hp)); riderVis(rider, fp);
   } };
   return finish(spec, { root, body, paint, deform: [], lampGroups, lamps: { head: [led], tail: [], rev: [] }, extra });

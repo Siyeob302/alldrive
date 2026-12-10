@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildCockpit } from './cockpit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, clamp, lerp } from './util.js';
 import { shared, rod, curve1D, canvasScreen, deformCar, repairCar, snapshotHomes, flattenByMaterial, HOOK } from './cars.js';
@@ -78,7 +79,7 @@ function sweepGeo(rings, seg, colFn) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 // tapered limb, unit length along y (-0.5..0.5), radius 1 at the bottom end -> k at the top end
-function limbGeo(k, colFn, seg = 14) { const rings = []; for (let j = 0; j <= 8; j++) { const t = j / 8; const bulge = 1 + 0.12 * Math.sin(t * Math.PI); const r = lerp(1, k, t) * bulge; rings.push([t - 0.5, r, r * 0.92, 0]); } rings.unshift([-0.5, 0.0001, 0.0001, 0]); rings.push([0.5, 0.0001, 0.0001, 0]); rings[1][1] *= 0.98; return sweepGeo(rings, seg, colFn); }
+function limbGeo(k, colFn, seg = 14, bg = 0.12) { const rings = []; for (let j = 0; j <= 8; j++) { const t = j / 8; const bulge = 1 + bg * Math.sin(t * Math.PI); const r = lerp(1, k, t) * bulge; rings.push([t - 0.5, r, r * 0.92, 0]); } rings.unshift([-0.5, 0.0001, 0.0001, 0]); rings.push([0.5, 0.0001, 0.0001, 0]); rings[1][1] *= 0.98; return sweepGeo(rings, seg, colFn); }
 // merge a group's child meshes into one vertex-coloured mesh (colours taken from each child's material)
 function collapseGroup(grp) {
   grp.updateMatrix(); const geos = []; const c = new THREE.Color(); let rough = 0, n = 0;
@@ -87,39 +88,71 @@ function collapseGroup(grp) {
     gg.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(gg); rough += m.material.roughness; n++; grp.remove(m); }
   if (!geos.length) return; const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough / n, metalness: 0.03 })); mesh.castShadow = true; grp.add(mesh);
 }
+// one continuous tube along A -> B -> C (a whole arm or leg), rebuilt each pose: no seams, no ball joints
+function bentLimb(colFn, mat, seg = 12, n1 = 7, n2 = 7) {
+  const R = n1 + n2 + 3, N = R * (seg + 1); const pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), col = new Float32Array(N * 3), idx = []; const c = new THREE.Color();
+  const T = []; T.push(0); for (let i = 0; i <= n1; i++) T.push(i / n1 * 0.5); for (let i = 1; i <= n2; i++) T.push(0.5 + i / n2 * 0.5); T.push(1);
+  for (let j = 0; j < R; j++) { c.copy(colFn(T[j])); for (let i = 0; i <= seg; i++) col.set([c.r, c.g, c.b], (j * (seg + 1) + i) * 3); if (j) for (let i = 0; i < seg; i++) { const a = (j - 1) * (seg + 1) + i, b = a + seg + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); } }
+  const g = new THREE.BufferGeometry(); const pa = new THREE.BufferAttribute(pos, 3), na = new THREE.BufferAttribute(nor, 3); pa.setUsage(THREE.DynamicDrawUsage); na.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', pa); g.setAttribute('normal', na); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, mat); m.castShadow = true; m.frustumCulled = false;
+  const CA = [], SA = []; for (let i = 0; i <= seg; i++) { CA.push(Math.cos(i / seg * Math.PI * 2)); SA.push(Math.sin(i / seg * Math.PI * 2)); }
+  const d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), dj = new THREE.Vector3(), u = new THREE.Vector3(), w = new THREE.Vector3(), p = new THREE.Vector3(), dir = new THREE.Vector3();
+  m.userData.set = (A, B, C, rA, rB, rC, pole) => {
+    d1.subVectors(B, A); const L1 = d1.length() || 1e-4; d1.divideScalar(L1); d2.subVectors(C, B); const L2 = d2.length() || 1e-4; d2.divideScalar(L2); dj.addVectors(d1, d2).normalize();
+    const cosH = Math.max(0.45, dj.dot(d1)); let j = 0;
+    const ring = (cx, cy, cz, dv, r) => { u.copy(pole).addScaledVector(dv, -pole.dot(dv)); if (u.lengthSq() < 1e-6) u.set(1, 0, 0).addScaledVector(dv, -dv.x); u.normalize(); w.crossVectors(dv, u);
+      for (let i = 0; i <= seg; i++) { const ca = CA[i], sa = SA[i]; const nx = u.x * ca + w.x * sa, ny = u.y * ca + w.y * sa, nz = u.z * ca + w.z * sa; const o = (j * (seg + 1) + i) * 3; pos[o] = cx + nx * r; pos[o + 1] = cy + ny * r; pos[o + 2] = cz + nz * r; nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz; } j++; };
+    ring(A.x - d1.x * rA * 0.3, A.y - d1.y * rA * 0.3, A.z - d1.z * rA * 0.3, d1, rA * 0.55);
+    for (let i = 0; i <= n1; i++) { const t = i / n1; p.copy(A).addScaledVector(d1, L1 * t); const near = Math.max(0, (t - 0.72) / 0.28); dir.copy(d1).lerp(dj, near).normalize(); const r = (rA + (rB - rA) * t) * (1 + 0.04 * Math.sin(t * Math.PI)) / (1 + (1 / cosH - 1) * near * near) * (1 + (1 / cosH - 1) * near * near * 0.6); ring(p.x, p.y, p.z, dir, r); }
+    for (let i = 1; i <= n2; i++) { const t = i / n2; p.copy(B).addScaledVector(d2, L2 * t); const near = Math.max(0, 1 - t / 0.28); dir.copy(d2).lerp(dj, near).normalize(); const r = rB + (rC - rB) * t; ring(p.x, p.y, p.z, dir, r); }
+    ring(C.x + d2.x * rC * 0.25, C.y + d2.y * rC * 0.25, C.z + d2.z * rC * 0.25, d2, rC * 0.45);
+    pa.needsUpdate = true; na.needsUpdate = true;
+  };
+  return m;
+}
 export function buildRider(o) {
-  const g = new THREE.Group(); const kind = o.kind || 'moto'; const cyc = kind === 'cyclist', drv = kind === 'driver';
+  const g = new THREE.Group(); const kind = o.kind || 'moto'; const cyc = kind === 'cyclist', drv = kind === 'driver', street = kind === 'street', casual = drv || street;
+  const hard = cyc && new THREE.Color(o.helmet ?? 0).getHex() === 0xf2c200; // construction operators get a hard hat
   const SKIN = new THREE.Color(o.skin ?? 0xd9a27c);
-  const C1 = new THREE.Color(o.suit), C2 = new THREE.Color(o.suit2 ?? 0x111111), BOOT = new THREE.Color(drv ? (o.shoe ?? 0x2a2c30) : 0x141517), GLOVE = drv ? SKIN : new THREE.Color(cyc ? 0x2a2c30 : 0x18191b);
+  const C1 = new THREE.Color(o.suit), C2 = new THREE.Color(o.suit2 ?? 0x111111), BOOT = new THREE.Color(casual ? (o.shoe ?? (street ? 0xf2f2f0 : 0x2a2c30)) : 0x141517), GLOVE = casual ? SKIN : new THREE.Color(cyc ? 0x2a2c30 : 0x18191b);
   const vmat = (rough = 0.52) => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: rough, metalness: 0.04 });
-  const leather = vmat(drv ? 0.7 : cyc ? 0.6 : 0.46), armor = new THREE.MeshStandardMaterial({ color: C2.clone().lerp(new THREE.Color(0x777777), 0.15), roughness: 0.35, metalness: 0.15 });
-  const gloveM = new THREE.MeshStandardMaterial({ color: GLOVE, roughness: 0.55 }), bootM = new THREE.MeshStandardMaterial({ color: BOOT, roughness: 0.42, metalness: 0.05 }), soleM = new THREE.MeshStandardMaterial({ color: drv ? 0xe8e6e0 : 0x0a0a0a, roughness: 0.9 });
-  const skinM = new THREE.MeshStandardMaterial({ color: SKIN, roughness: drv ? 0.7 : 0.6 }); const jointM = new THREE.MeshStandardMaterial({ color: C1, roughness: drv ? 0.7 : cyc ? 0.6 : 0.46, metalness: 0.04 });
+  const leather = vmat(casual ? 0.75 : cyc ? 0.6 : 0.46), armor = new THREE.MeshStandardMaterial({ color: C2.clone().lerp(new THREE.Color(0x777777), 0.15), roughness: 0.35, metalness: 0.15 });
+  const gloveM = new THREE.MeshStandardMaterial({ color: GLOVE, roughness: 0.55 }), bootM = new THREE.MeshStandardMaterial({ color: BOOT, roughness: 0.42, metalness: 0.05 }), soleM = new THREE.MeshStandardMaterial({ color: street ? (o.sole ?? 0xf4f4f2) : drv ? 0xe8e6e0 : 0x0a0a0a, roughness: 0.9 });
+  const skinM = new THREE.MeshStandardMaterial({ color: SKIN, roughness: casual ? 0.7 : 0.6 }); const jointM = new THREE.MeshStandardMaterial({ color: C1, roughness: casual ? 0.75 : cyc ? 0.6 : 0.46, metalness: 0.04 });
   const helmetM = new THREE.MeshPhysicalMaterial({ color: o.helmet ?? 0xf2f2f2, roughness: 0.14, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
   const visorM = new THREE.MeshPhysicalMaterial({ color: 0x0b1016, roughness: 0.03, metalness: 0.7, clearcoat: 1, envMapIntensity: 1.6 });
   // suit colours: main colour with side panels and a centre stripe in the second colour
-  const suitCol = (a, y) => { if (drv) return y > 0.9 ? SKIN : C1; const side = Math.abs(Math.sin(a)) > 0.82; const stripe = Math.abs(a - Math.PI * 2) < 0.12 || a < 0.12; return side || (stripe && !cyc) ? C2 : C1; };
+  const C1d = C1.clone().multiplyScalar(0.78), C1h = C1.clone().multiplyScalar(0.86);
+  const suitCol = (a, y) => { if (drv) return y > 0.9 ? SKIN : C1; if (street) { if (y < 0.07) return C1h; const front = Math.cos(a) > 0.55 && Math.abs(Math.sin(a)) < 0.62; if (front && y > 0.1 && y < 0.34) return C1d; return C1; } const side = Math.abs(Math.sin(a)) > 0.82; const stripe = Math.abs(a - Math.PI * 2) < 0.12 || a < 0.12; return side || (stripe && !cyc) ? C2 : C1; };
   const hump = kind === 'moto' ? 1 : 0;
-  const torsoGeo = sweepGeo([[0, 0.0001, 0.0001, 0], [0, 0.135, 0.105, 0], [0.12, 0.15, 0.112, 0], [0.32, 0.138, 0.1, 0.005], [0.52, 0.165, 0.115, 0.01], [0.7, 0.185, 0.122, -0.005 - hump * 0.03], [0.82, 0.19, 0.118, -0.01 - hump * 0.045], [0.92, 0.165, 0.1, -0.012 - hump * 0.03], [0.98, 0.09, 0.075, 0], [1, 0.0001, 0.0001, 0]], 22, suitCol);
+  const torsoGeo = street ? sweepGeo([[0, 0.0001, 0.0001, 0], [0, 0.15, 0.112, 0], [0.12, 0.162, 0.12, 0.004], [0.32, 0.155, 0.114, 0.006], [0.52, 0.178, 0.122, 0.01], [0.7, 0.2, 0.128, 0], [0.82, 0.206, 0.124, -0.006], [0.92, 0.172, 0.104, -0.01], [0.98, 0.095, 0.082, 0], [1, 0.0001, 0.0001, 0]], 24, suitCol) : sweepGeo([[0, 0.0001, 0.0001, 0], [0, 0.135, 0.105, 0], [0.12, 0.15, 0.112, 0], [0.32, 0.138, 0.1, 0.005], [0.52, 0.165, 0.115, 0.01], [0.7, 0.185, 0.122, -0.005 - hump * 0.03], [0.82, 0.19, 0.118, -0.01 - hump * 0.045], [0.92, 0.165, 0.1, -0.012 - hump * 0.03], [0.98, 0.09, 0.075, 0], [1, 0.0001, 0.0001, 0]], 22, suitCol);
   const torso = new THREE.Mesh(torsoGeo, leather); torso.castShadow = true; g.add(torso);
   const limbCol = (top, bottom, cut) => (a, y) => (y > cut ? top : bottom);
   const mk = (geo, mat, r) => { const m = new THREE.Mesh(geo, mat); m.userData.r = r; m.castShadow = true; g.add(m); return m; };
   const P = { torso };
   for (const k of ['L', 'R']) {
-    P['ua' + k] = mk(limbGeo(0.8, drv ? limbCol(SKIN, C1, -0.02) : () => C1), leather, drv ? 0.062 : 0.066); // drivers: short T-shirt sleeves
-    P['fa' + k] = mk(limbGeo(0.72, drv ? () => SKIN : limbCol(GLOVE, C1, 0.3)), leather, drv ? 0.05 : 0.056); // glove cuff at the wrist
-    P['th' + k] = mk(limbGeo(0.74, () => drv ? C2 : C1), leather, 0.092);
-    P['sh' + k] = mk(limbGeo(0.72, drv ? () => C2 : limbCol(BOOT, C1, cyc ? 0.3 : -0.1)), leather, drv ? 0.07 : 0.066); // tall boots / trousers
-    const sh = new THREE.Group(); const del = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.06 : 0.078, 16, 12), jointM); del.scale.set(1, 0.95, 0.95); del.castShadow = true; sh.add(del); if (!cyc && !drv) { const pad = new THREE.Mesh(new THREE.SphereGeometry(0.083, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), armor); pad.position.y = 0.006; sh.add(pad); } g.add(sh); P['s' + k] = sh; // shoulder with armour pad
-    const el = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.05 : 0.058, 12, 8), drv ? skinM : jointM); g.add(el); P['e' + k] = el;
-    const kn = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), drv ? P.pantsM || (P.pantsM = new THREE.MeshStandardMaterial({ color: C2, roughness: 0.7, metalness: 0.04 })) : cyc ? jointM : armor); kn.scale.set(0.95, 1, cyc ? 1 : 0.85); kn.castShadow = true; g.add(kn); P['k' + k] = kn; // knee slider
+    const sm = street || cyc, bg = sm ? 0.03 : 0.12; // street clothes and cycling kit: smooth tubes, no muscle bulges
+    P['ua' + k] = mk(limbGeo(sm ? 0.86 : 0.8, drv ? limbCol(SKIN, C1, -0.02) : () => C1, 14, bg), leather, drv ? 0.062 : street ? 0.072 : cyc ? 0.064 : 0.066); // drivers: short T-shirt sleeves, hoodies: long ones
+    P['fa' + k] = mk(limbGeo(sm ? 0.8 : 0.72, drv ? () => SKIN : street ? limbCol(SKIN, C1, 0.4) : limbCol(GLOVE, C1, 0.3), 14, bg), leather, drv ? 0.05 : street ? 0.062 : cyc ? 0.055 : 0.056); // glove cuff / sleeve cuff at the wrist
+    P['th' + k] = mk(limbGeo(sm ? 0.8 : 0.74, () => casual ? C2 : C1, 14, bg), leather, street ? 0.1 : cyc ? 0.088 : 0.092);
+    P['sh' + k] = mk(limbGeo(street ? 0.88 : sm ? 0.82 : 0.72, casual ? () => C2 : limbCol(BOOT, C1, cyc ? 0.3 : -0.1), 14, bg), leather, drv ? 0.07 : street ? 0.08 : cyc ? 0.07 : 0.066); // tall boots / trousers / loose jeans
+    const sh = new THREE.Group(); const del = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.06 : street ? 0.064 : cyc ? 0.057 : 0.078, 16, 12), jointM); del.scale.set(1, 0.95, 0.95); del.castShadow = true; sh.add(del); if (!cyc && !casual) { const pad = new THREE.Mesh(new THREE.SphereGeometry(0.083, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), armor); pad.position.y = 0.006; sh.add(pad); } g.add(sh); P['s' + k] = sh; // shoulder with armour pad
+    const el = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.05 : street ? 0.05 : cyc ? 0.044 : 0.058, 16, 12), drv ? skinM : jointM); g.add(el); P['e' + k] = el;
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(street ? 0.064 : cyc ? 0.056 : 0.07, 16, 12), casual ? P.pantsM || (P.pantsM = new THREE.MeshStandardMaterial({ color: C2, roughness: 0.7, metalness: 0.04 })) : cyc ? jointM : armor); kn.scale.set(street || cyc ? 1 : 0.95, 1, street || cyc ? 1 : 0.85); kn.castShadow = true; g.add(kn); P['k' + k] = kn; // knee slider
     const hand = new THREE.Group(); const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), gloveM); palm.scale.set(0.95, 1.2, 0.78); palm.position.y = 0.02; hand.add(palm); const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.04, 4, 8), gloveM); thumb.position.set(k === 'L' ? -0.035 : 0.035, 0.0, 0.025); thumb.rotation.z = k === 'L' ? 0.5 : -0.5; hand.add(thumb); g.add(hand); P['h' + k] = hand;
-    const foot = new THREE.Group(); const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.15, 6, 12), bootM); boot.rotation.x = Math.PI / 2; boot.scale.set(1, 1, 0.82); boot.position.set(0, 0.0, 0.06); foot.add(boot); const sole = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.022, 0.25), soleM); sole.position.set(0, -0.04, 0.06); foot.add(sole); const toe = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.05), armor); toe.position.set(0, 0.01, 0.16); if (!cyc) foot.add(toe); foot.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.add(foot); P['f' + k] = foot;
+    const foot = new THREE.Group(); const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.15, 6, 12), bootM); boot.rotation.x = Math.PI / 2; boot.scale.set(1, 1, 0.82); boot.position.set(0, 0.0, 0.06); foot.add(boot); const sole = new THREE.Mesh(street ? new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1.05, 0.42, 1.02) : new THREE.BoxGeometry(0.095, 0.022, 0.25), soleM); sole.position.set(0, street ? -0.036 : -0.04, 0.06); foot.add(sole); if (street) { boot.scale.set(1.08, 1.05, 0.9); const lace = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.09), soleM); lace.position.set(0, 0.04, 0.1); lace.rotation.x = 0.35; foot.add(lace); } const toe = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.05), armor); toe.position.set(0, 0.01, 0.16); if (!cyc && !casual) foot.add(toe); foot.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.add(foot); P['f' + k] = foot;
   }
-  P.pelvis = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.11 : 0.14, 16, 12), new THREE.MeshStandardMaterial({ color: C2, roughness: drv ? 0.7 : 0.5 })); if (drv) P.pelvis.scale.set(1.25, 0.62, 0.85); else P.pelvis.scale.set(1.05, 0.8, 0.85); P.pelvis.castShadow = true; g.add(P.pelvis);
+  const smooth = street || cyc;
+  if (smooth) for (const k of ['L', 'R']) {
+    P['arm' + k] = bentLimb((t) => street ? (t > 0.94 ? SKIN : C1) : (t > 0.92 ? GLOVE : C1), leather); g.add(P['arm' + k]);
+    P['leg' + k] = bentLimb((t) => street ? C2 : (t > 0.86 ? BOOT : C1), leather); g.add(P['leg' + k]);
+    for (const q of ['ua', 'fa', 'th', 'sh', 'e', 'k']) P[q + k].visible = false;
+    const arm = P['arm' + k]; Object.defineProperty(P['ua' + k], 'visible', { get: () => false, set: (v) => { arm.visible = v; }, configurable: true }); // vehicles hide 'ua' in first person: that now hides the whole arm
+  }
+  P.pelvis = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.11 : street ? 0.105 : cyc ? 0.1 : 0.14, 16, 12), new THREE.MeshStandardMaterial({ color: C2, roughness: casual ? 0.75 : 0.5 })); if (casual || cyc) P.pelvis.scale.set(1.25, 0.66, street || cyc ? 0.72 : 0.85); else P.pelvis.scale.set(1.05, 0.8, 0.85); P.pelvis.castShadow = true; g.add(P.pelvis); if (smooth) P.pelvis.visible = false; // the hoodie / jersey and the two legs cover the hips
   // head: neck + helmet (full-face for riders, vented shell + face for cyclists and operators)
-  const head = new THREE.Group(); const neck = new THREE.Mesh(new THREE.CylinderGeometry(drv ? 0.045 : 0.05, 0.058, 0.12, 12), cyc || drv ? skinM : new THREE.MeshStandardMaterial({ color: C2, roughness: 0.5 })); neck.position.y = -0.13; head.add(neck);
-  if (drv) { // bare head: face, hair, ears, eyes, brows, nose, mouth
+  const head = new THREE.Group(); const neck = new THREE.Mesh(new THREE.CylinderGeometry(casual ? 0.045 : 0.05, 0.058, 0.12, 12), cyc || casual ? skinM : new THREE.MeshStandardMaterial({ color: C2, roughness: 0.5 })); neck.position.y = -0.13; head.add(neck);
+  if (casual || cyc) { // bare head: face, hair, ears, eyes, brows, nose, mouth
     const hairM = new THREE.MeshStandardMaterial({ color: o.hair ?? 0x17120e, roughness: 0.78 }), dk = new THREE.MeshStandardMaterial({ color: 0x120d0a, roughness: 0.25 });
     const sg = new THREE.SphereGeometry(0.1, 30, 24); { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 0.1; if (y < 0) { const k = 1 - 0.3 * Math.pow(-y, 1.6); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * (1 - 0.1 * -y)); } if (p.getZ(i) < 0) p.setZ(i, p.getZ(i) * 0.94); } sg.computeVertexNormals(); }
     const skull = new THREE.Mesh(sg, skinM); skull.scale.set(0.88, 1.12, 1); skull.position.set(0, -0.022, 0.008); head.add(skull);
@@ -140,25 +173,45 @@ export function buildRider(o) {
     const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.153, 0.011, 6, 32, Math.PI), new THREE.MeshStandardMaterial({ color: C1, roughness: 0.3 })); stripe.rotation.y = Math.PI / 2; stripe.scale.z = 1.14; head.add(stripe);
     if (kind === 'moto') { const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.07), helmetM); spoiler.position.set(0, 0.06, -0.165); spoiler.rotation.x = -0.5; head.add(spoiler); }
     const vent = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.018, 0.03), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 })); vent.position.set(0, 0.12, 0.1); vent.rotation.x = 0.6; head.add(vent);
-  } else {
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.1, 18, 14), skinM); face.scale.set(0.92, 1.08, 1); face.position.set(0, -0.045, 0.03); head.add(face);
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.135, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), helmetM); shell.scale.set(1, 0.92, 1.3); shell.position.y = -0.01; shell.castShadow = true; head.add(shell);
-    const ventM = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7 }); for (const x of [-0.06, 0, 0.06]) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.16), ventM); v.position.set(x, 0.112, 0.0); head.add(v); }
-    const glasses = new THREE.Mesh(new THREE.SphereGeometry(0.104, 20, 6, -Math.PI * 0.38, Math.PI * 0.76, Math.PI * 0.44, Math.PI * 0.1), visorM); glasses.scale.set(0.95, 1.1, 1.05); glasses.position.set(0, -0.042, 0.032); head.add(glasses);
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.008, 6, 20, Math.PI), ventM); strap.position.set(0, -0.05, 0.0); strap.rotation.set(0, Math.PI / 2, Math.PI); head.add(strap);
+  }
+  if (cyc && !hard) { // road-bike style helmet: long vented shell sitting low on the head, sunglasses, chin strap
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.128, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), helmetM); shell.scale.set(1.02, 0.9, 1.24); shell.position.set(0, 0.012, -0.012); shell.castShadow = true; head.add(shell);
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 8), helmetM); tail.scale.set(1.4, 0.6, 1.2); tail.position.set(0, 0.03, -0.14); head.add(tail);
+    const ventM = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7 }); for (const x of [-0.055, 0, 0.055]) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, 0.15), ventM); v.position.set(x, 0.114, 0.0); v.rotation.x = 0.1; head.add(v); }
+    const glasses = new THREE.Mesh(new THREE.SphereGeometry(0.104, 20, 6, -Math.PI * 0.36, Math.PI * 0.72, Math.PI * 0.45, Math.PI * 0.1), visorM); glasses.scale.set(0.93, 1.05, 1.06); glasses.position.set(0, -0.034, 0.018); head.add(glasses);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.006, 6, 20, Math.PI), ventM); strap.position.set(0, -0.04, 0.0); strap.rotation.set(0, Math.PI / 2, Math.PI); head.add(strap);
+  } else if (hard) { // construction hard hat with a brim all round
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.122, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), helmetM); dome.scale.set(1.0, 0.95, 1.12); dome.position.y = 0.022; dome.castShadow = true; head.add(dome);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.155, 0.014, 28), helmetM); brim.scale.set(1, 1, 1.18); brim.position.set(0, 0.024, 0.02); head.add(brim);
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.24), helmetM); ridge.position.set(0, 0.13, 0); head.add(ridge);
+  } else if (street) {
+    const capM = new THREE.MeshStandardMaterial({ color: o.cap ?? C2.getHex(), roughness: 0.7 });
+    if (o.hat === 'helmet') { // skate helmet: round, matte, a sticker stripe
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.124, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), new THREE.MeshStandardMaterial({ color: o.helmet ?? 0x1d1f24, roughness: 0.55 })); sh.scale.set(1.0, 0.98, 1.1); sh.position.set(0, 0.008, -0.006); sh.castShadow = true; head.add(sh);
+      const strip = new THREE.Mesh(new THREE.TorusGeometry(0.123, 0.01, 6, 28, Math.PI), new THREE.MeshStandardMaterial({ color: o.cap ?? 0xffd200, roughness: 0.5 })); strip.rotation.y = Math.PI / 2; strip.scale.set(1, 0.98, 1.1); strip.position.set(0, 0.008, -0.006); head.add(strip);
+    } else if (o.hat !== 'none') { // cap worn backwards
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), capM); crown.scale.set(0.98, 0.82, 1.06); crown.position.set(0, 0.02, -0.004); crown.castShadow = true; head.add(crown);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.012, 20, 1, false, -Math.PI / 2, Math.PI), capM); brim.scale.set(1.05, 1, 0.85); brim.position.set(0, 0.022, -0.1); brim.rotation.x = -0.12; head.add(brim);
+      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), capM); btn.position.set(0, 0.112, 0); head.add(btn);
+    }
+    // hoodie: hood bunched behind the neck, drawstrings at the front
+    const hoodM = new THREE.MeshStandardMaterial({ color: C1, roughness: 0.8 }); const hood = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.05, 10, 20, Math.PI * 1.25), hoodM); hood.rotation.set(Math.PI / 2 + 0.35, 0, Math.PI * 0.875 + Math.PI / 2); hood.position.set(0, -0.2, -0.045); hood.castShadow = true; head.add(hood);
+    const strM = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 }); for (const x of [-0.035, 0.035]) { const sg = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.13, 6), strM); sg.position.set(x, -0.29, 0.085); sg.rotation.x = 0.12; head.add(sg); }
   }
   g.add(head); P.head = head;
-  const up = V(0, 1, 0), tmp = V(0, 0, 0), tv = V(0, 0, 0), tvn = V(0, 0, 0);
-  const span = (m, a, b) => { tmp.subVectors(b, a); const L = tmp.length(); m.position.copy(a).addScaledVector(tmp, 0.5); m.quaternion.setFromUnitVectors(up, tmp.normalize()); m.scale.set(m.userData.r, L, m.userData.r); };
+  const up = V(0, 1, 0), tmp = V(0, 0, 0), tv = V(0, 0, 0), tvn = V(0, 0, 0), tv2 = V(0, 0, 0);
+  const span = (m, a, b) => { tmp.subVectors(b, a); const L = tmp.length(); m.position.copy(a).addScaledVector(tmp, 0.5); m.quaternion.setFromUnitVectors(up, tmp.normalize()); m.scale.set(m.userData.r, L + m.userData.r * 0.5, m.userData.r); }; // limbs just reach into the joint spheres, which are as wide as the limbs (capsule-like joints, no knobs)
   const lat = V(1, 0, 0);
   function pose(q) { // q: {hip, neck, hands:[L,R], feet:[L,R], headFwd}
-    const { hip, neck } = q; P.pelvis.position.copy(hip); if (q.pelvisOff) P.pelvis.position.add(q.pelvisOff); tv.subVectors(neck, hip); const tl = tv.length(); tvn.copy(tv).normalize();
-    torso.position.copy(hip).addScaledVector(tvn, -0.06); torso.quaternion.setFromUnitVectors(up, tvn); torso.scale.set(1, tl + 0.1, 1);
+    const { hip, neck } = q; P.pelvis.position.copy(hip); if (q.pelvisOff) P.pelvis.position.add(q.pelvisOff); tv.subVectors(neck, hip); const tl = tv.length(); tvn.copy(tv).normalize(); if (street || cyc) P.pelvis.position.addScaledVector(tvn, street ? -0.085 : -0.05).z -= 0.015; // hips sit inside the jersey / hoodie hem
+    torso.position.copy(hip).addScaledVector(tvn, street ? -0.11 : -0.06); torso.quaternion.setFromUnitVectors(up, tvn); torso.scale.set(1, tl + (street ? 0.15 : 0.1), 1); // hoodies hang over the hips
     head.position.copy(neck).addScaledVector(tvn, 0.17).add(q.headOff || V(0, 0, 0)); head.rotation.set(q.headPitch || 0, 0, 0);
     for (const [s, i] of [[1, 0], [-1, 1]]) { const k = i ? 'R' : 'L';
-      const sh = neck.clone().addScaledVector(lat, s * (drv ? 0.175 : 0.19)).addScaledVector(tvn, drv ? -0.085 : -0.06); P['s' + k].position.copy(sh); P['s' + k].quaternion.copy(torso.quaternion);
+      const sh = neck.clone().addScaledVector(lat, s * (drv ? 0.175 : street ? 0.2 : 0.19)).addScaledVector(tvn, drv ? -0.085 : street ? -0.075 : -0.06); P['s' + k].position.copy(sh); P['s' + k].quaternion.copy(torso.quaternion);
       const hand = q.hands[i]; const el = ik(sh, hand, 0.3, 0.3, q.elbow ? V(s * q.elbow[0], q.elbow[1], q.elbow[2]) : V(s * 0.8, -0.6, -0.2)); P['e' + k].position.copy(el); span(P['ua' + k], sh, el); span(P['fa' + k], el, hand); P['h' + k].position.copy(hand); P['h' + k].quaternion.copy(P['fa' + k].quaternion);
-      const hp = hip.clone().addScaledVector(lat, s * 0.11); const ft = q.feet[i]; const kn = ik(hp, ft, 0.44, 0.44, q.knee ? V(s * q.knee[0], q.knee[1], q.knee[2]) : V(s * (q.kneeOut ?? 0.25), 0.1, 1)); P['k' + k].position.copy(kn); span(P['th' + k], hp, kn); span(P['sh' + k], kn, ft); P['f' + k].position.copy(ft); P['f' + k].rotation.set(q.footPitch || 0, 0, 0); }
+      if (smooth) { tmp.subVectors(el, sh).add(tv2.subVectors(el, hand)); P['arm' + k].userData.set(sh, el, hand, street ? 0.07 : 0.062, street ? 0.058 : 0.05, street ? 0.05 : 0.043, tmp); }
+      const hp = hip.clone().addScaledVector(lat, s * 0.11); const ft = q.feet[i]; const kn = ik(hp, ft, 0.44, 0.44, q.knee ? V(s * q.knee[0], q.knee[1], q.knee[2]) : V(s * (q.kneeOut ?? 0.25), 0.1, 1)); P['k' + k].position.copy(kn); span(P['th' + k], hp, kn); span(P['sh' + k], kn, ft);
+      if (smooth) { tmp.subVectors(kn, hp).add(tv2.subVectors(kn, ft)); P['leg' + k].userData.set(hp, kn, ft, street ? 0.1 : 0.088, street ? 0.075 : 0.066, street ? 0.068 : 0.052, tmp); } P['f' + k].position.copy(ft); P['f' + k].rotation.set(q.footPitch || 0, 0, 0); }
   }
   if (drv) for (const grp of [head, P.hL, P.hR, P.fL, P.fR]) collapseGroup(grp); // seated drivers: one draw call per head / hand / foot
   return { group: g, pose, head, parts: P };
@@ -402,8 +455,10 @@ function buildHeli(spec, opt) {
       root.position.set(h.x, h.y, h.z); root.rotation.set(h.pitch, h.yaw, h.roll, 'YXZ'); cyc.rotation.set(h.joyY * 0.25, 0, h.joyX * 0.25);
       state.beacon = (state.beacon + dt) % 1.2; beacon.emissiveIntensity = state.beacon < 0.12 ? 6 : 0; land.emissiveIntensity = night ? 4 : 0.8;
       pilot.head.visible = pilot.parts.torso.visible = !fp; for (const k of ['sL', 'sR', 'uaL', 'uaR']) pilot.parts[k].visible = !fp;
+      ck.update(h, fp, dt); panel.visible = scr.visible = cyc.visible = pilot.group.visible = !fp;
     },
   };
+  const ck = buildCockpit('heli', V(-0.38, 1.66, 0.78)); root.add(ck.group);
   return finish(spec, { root, body, paint, deform, glassParts, glass, lampGroups: [{ g: ll, mats: [land], kind: 'head', c: V(0, 0.68, 2.08) }], lamps: { head: [land], tail: [navL, navR], rev: [] }, extra });
 }
 

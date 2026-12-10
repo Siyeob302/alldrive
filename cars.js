@@ -1184,7 +1184,7 @@ function buildBusInterior(spec, k) {
 }
 function buildFormulaInterior(spec, k) {
   const { zOf, S, yTop } = k; const I = spec.inter; const M = shared(); const g = new THREE.Group(); const accent = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: I.accent, emissiveIntensity: 0.5 });
-  const tc = 0.555; const yc = yTop(tc); const eye = new THREE.Vector3(0, yc + 0.13, zOf(0.535));
+  const tc = 0.555; const yc = yTop(tc); const eye = new THREE.Vector3(0, yc + 0.3, zOf(0.53)); // eyes just above the cockpit rim, not inside the bodywork
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.7), M.dash); seat.position.set(0, 0.16, zOf(0.53)); g.add(seat);
   const tub = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 1.0), new THREE.MeshStandardMaterial({ map: TEX.carbon(), roughness: 0.3, metalness: 0.3, side: THREE.BackSide })); tub.position.set(0, 0.4, zOf(0.57)); g.add(tub);
   const sw0 = new THREE.Group(); sw0.position.set(0, eye.y - 0.2, eye.z + 0.42); sw0.rotation.x = 0.15; g.add(sw0); const steer = new THREE.Group(); sw0.add(steer);

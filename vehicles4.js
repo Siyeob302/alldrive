@@ -139,6 +139,7 @@ function buildExcavator(spec, opt) {
   const armP = new THREE.Group(); armP.position.set(0, 0, boomL); boomP.add(armP); const armL = 2.5; const ag = new THREE.Shape(); ag.moveTo(-0.15, -0.2); ag.lineTo(armL, -0.12); ag.lineTo(armL, 0.12); ag.lineTo(0.3, 0.28); ag.lineTo(-0.35, 0.25); ag.closePath(); const agg = new THREE.ExtrudeGeometry(ag, { depth: 0.32, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 }); agg.translate(0, 0, -0.16); agg.rotateY(-Math.PI / 2); const am = new THREE.Mesh(agg, paint); am.castShadow = true; armP.add(am);
   const bkP = new THREE.Group(); bkP.position.set(0, 0, armL); armP.add(bkP); const bkt = new THREE.Group(); bkP.add(bkt);
   const bs = new THREE.Shape(); bs.moveTo(0, 0.1); bs.quadraticCurveTo(0.75, 0.15, 0.9, -0.55); bs.lineTo(0.62, -0.72); bs.quadraticCurveTo(0.3, -0.25, -0.05, -0.15); bs.closePath(); const bg = new THREE.ExtrudeGeometry(bs, { depth: 1.0, bevelEnabled: false }); bg.translate(0, 0, -0.5); bg.rotateY(-Math.PI / 2); const bmesh = new THREE.Mesh(bg, steel); bmesh.castShadow = true; bkt.add(bmesh);
+  const scoop = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0x6e4d2e, roughness: 1, flatShading: true })); scoop.scale.set(0.48, 0.32, 0.44); scoop.visible = false; body.add(scoop); const mouth = new THREE.Object3D(); mouth.position.set(0, -0.35, 0.45); bkt.add(mouth); // the scoop of dirt rides on top of the bucket (placed each frame)
   for (let i = 0; i < 5; i++) { const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 6), chrome); tooth.position.set(-0.4 + i * 0.2, -0.72, 0.66); tooth.rotation.x = Math.PI * 0.62; bkt.add(tooth); }
   const cylMk = () => { const g = { barrel: rod(V(0, 0, 0), V(0, 1, 0), 0.1, paint), rod: rod(V(0, 0, 0), V(0, 1, 0), 0.05, chrome) }; house.add(g.barrel, g.rod); return g; };
   const cyl1 = cylMk(), cyl2 = cylMk(), cyl3 = cylMk();
@@ -149,12 +150,12 @@ function buildExcavator(spec, opt) {
   const setCyl = (c, a, b, f = 0.55) => { const m = a.clone().lerp(b, f); setRod(c.barrel, a, m.clone().lerp(b, 0.08)); setRod(c.rod, m, b); };
   const sm = (x) => x * x * (3 - 2 * x); const KF = [[0, 0.7, 1.3, 0.3, 0], [1, 0.08, 1.35, 0.45, 0], [2, 0.18, 2.15, 1.75, 0], [3, 0.8, 2.1, 1.75, 0], [4, 0.85, 2.0, 1.7, 1.25], [4.8, 0.85, 1.55, 0.05, 1.25], [6.2, 0.7, 1.3, 0.3, 0]];
   const pose = (t) => { for (let k = 0; k < KF.length - 1; k++) { const a = KF[k], b = KF[k + 1]; if (t <= b[0]) { const u = sm((t - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(q => lerp(a[q], b[q], u)); } } return KF[0].slice(1); };
-  const cur = [0.62, 1.9, 1.5, 0];
-  const extra = {
+  const cur = [0.62, 1.9, 1.5, 0]; let digging = false;
+  const extra = { pourRig: { mode: 'bucket', tip: mouth, load: scoop, phase: () => (digging ? digT : null) },
     inter: interStub(V(0.82, 3.42, 0.45), { accent: std({ emissive: 0xffb020 }), hideInFP: [op.head, op.parts.torso] }),
     animate(v, dt, fp) {
       truckAnim(root, v); const sideV = v.yawRate || 0; for (const [i, m] of tracks.entries()) { const side = i ? -1 : 1; m.material.map.offset.y = (m.userData.o = (m.userData.o || 0) - (v.vLong || 0) * dt * 0.35 + side * sideV * dt * 0.5); }
-      const dig = this && this.dumpUp; if (dig) digT = (digT + dt) % 6.2; const tgt = dig ? pose(digT) : [0.62, 1.9, 1.5, 0]; const k = 1 - Math.exp(-dt * (dig ? 12 : 2.5)); for (let q = 0; q < 4; q++) cur[q] = lerp(cur[q], tgt[q], k);
+      const dig = this && this.dumpUp; if (dig) digT = (digT + dt) % 6.2; else digT = 0; digging = !!dig; const tgt = dig ? pose(digT) : [0.62, 1.9, 1.5, 0]; const k = 1 - Math.exp(-dt * (dig ? 12 : 2.5)); for (let q = 0; q < 4; q++) cur[q] = lerp(cur[q], tgt[q], k);
       boomP.rotation.x = -cur[0]; armP.rotation.x = cur[1]; bkP.rotation.x = cur[2]; house.rotation.y = cur[3];
       boomP.updateMatrix(); armP.updateMatrix(); bkP.updateMatrix(); M.multiplyMatrices(boomP.matrix, armP.matrix); M2.multiplyMatrices(M, bkP.matrix);
       setCyl(cyl1, V(0.05, 0.75, 1.55), V(0, -0.25, boomL * 0.42).applyMatrix4(boomP.matrix));
@@ -176,14 +177,14 @@ function buildMixer(spec, opt) {
   const dg = new THREE.LatheGeometry(prof, 40); dg.rotateX(Math.PI / 2); const drumP = new THREE.Group(); drumP.position.set(0, 2.45, -1.15); drumP.rotation.x = 0.2; body.add(drumP); const drum = new THREE.Mesh(dg, std({ map: drumTex, roughness: 0.35, metalness: 0.4 })); drum.castShadow = true; drumP.add(drum); deform.push(drum);
   const steel = c.steel; for (const z of [-3.6, 1.4]) { const st = box(1.8, 1.2, 0.25, steel); st.position.set(0, 1.75, z); body.add(st); }
   const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.25, 0.7, 16, 1, true), std({ color: 0x5a5d62, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide })); hopper.position.set(0, 3.55, -3.85); body.add(hopper);
-  const chute = box(0.5, 0.08, 1.4, std({ color: 0x5a5d62, metalness: 0.6 })); chute.position.set(0, 2.6, -4.4); chute.rotation.x = 0.4; body.add(chute);
+  const chute = box(0.5, 0.08, 1.4, std({ color: 0x5a5d62, metalness: 0.6 })); chute.position.set(0, 2.6, -4.4); chute.rotation.x = 0.4; body.add(chute); const chuteTip = new THREE.Object3D(); chuteTip.position.set(0, 2.25, -5.05); body.add(chuteTip);
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.2, 18), c.chrome); tank.rotation.x = Math.PI / 2; tank.position.set(0, 3.4, 1.0); body.add(tank);
   for (const s of [1, -1]) { const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.0, 20), c.chrome); tk.rotation.x = Math.PI / 2; tk.position.set(s * 1.0, 0.95, 0.9); body.add(tk); }
   const lad = []; for (let y = 1.2; y < 3.4; y += 0.3) { const r = box(0.45, 0.04, 0.04, c.chrome); r.position.set(-0.9, y, -4.2); body.add(r); lad.push(r); }
   const { tail, rev } = rearLights(body, -4.4, lampGroups);
   const wheels = truckWheels(body, [[2.9, true], [-1.9, false], [-2.9, false]], 0.55);
   flattenByMaterial(body, new Set([drumP, c.swg, c.cab, c.bump, ...wheels.map(w => w.piv)]), new Set([c.chrome, c.black, steel]));
-  let rot = 0; const extra = { inter: interStub(c.eye, { steer: c.swg, cluster: c.cl }), animate(v, dt) { truckAnim(root, v); spinWheels(wheels, v); c.swg.rotation.z = (v.steer || 0) * 2.6; rot += dt * 0.9; drum.rotation.z = rot; } };
+  let rot = 0, drumW = 0.9; const extra = { dumpUp: false, pourRig: { mode: 'chute', tip: chuteTip }, inter: interStub(c.eye, { steer: c.swg, cluster: c.cl }), animate(v, dt) { truckAnim(root, v); spinWheels(wheels, v); c.swg.rotation.z = (v.steer || 0) * 2.6; drumW += ((this && this.dumpUp ? -2.4 : 0.9) - drumW) * Math.min(1, dt * 1.5); rot += dt * drumW; drum.rotation.z = rot; } };
   return finish(spec, { root, body, paint, deform, glass: c.glass, lampGroups, lamps: { head: [c.head], tail: [tail], rev: [rev] }, extra });
 }
 
