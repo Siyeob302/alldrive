@@ -8,10 +8,10 @@ import { deformStatic } from './cars.js';
 import { CARS, buildCar } from './cars.js';
 import { MAPS, buildMap, resetProps, SURF, crowdCheer } from './maps.js';
 import { ROCKETS, buildRocket, Rocket, rocketCamera, rocketFx } from './rocket.js';
-import { buildSpaceport, buildSpace, buildPlanet, updateMarks, WORLD_IDS, worldName } from './spacemaps.js';
+import { buildSpaceport, buildSpace, buildPlanet, buildStation, updateMarks, WORLD_IDS, worldName } from './spacemaps.js';
 import { WALKERS, buildWalker, Walker, walkerCamera } from './walker.js';
 import { makeTutorial } from './tutorial.js';
-import { makeFx, fxOf } from './fx.js';
+import { makeFx, fxOf, blinkOf } from './fx.js';
 import { Vehicle, Heli, Plane, Boat, Sub, updateProps, setGravity } from './physics.js';
 import { EXTRA, buildExtraVehicle } from './vehicles2.js';
 import { EXTRA2, buildExtra3 } from './vehicles3.js';
@@ -20,6 +20,16 @@ import { EXTRA5, buildExtra5 } from './vehicles5.js';
 import { AudioFX } from './audio.js';
 import { net, preloadNet } from './net.js';
 import { TEX, clamp, lerp, smooth, setAniso } from './util.js';
+// film look: a gentle S-curve, a touch more colour, cool shadows and warm highlights, folded into the ACES tone mapper (no extra render pass)
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 ACESFilmicToneMapping( vec3 color ) {', 'vec3 ACESFilmicToneMapping0( vec3 color ) {') + `
+vec3 ACESFilmicToneMapping( vec3 color ) {
+	vec3 g = pow( ACESFilmicToneMapping0( color ), vec3( 0.4545 ) );
+	g = mix( g, g * g * ( 3.0 - 2.0 * g ), 0.2 );
+	float l = dot( g, vec3( 0.2126, 0.7152, 0.0722 ) );
+	g = mix( vec3( l ), g, 1.08 );
+	g += vec3( -0.006, 0.0, 0.012 ) * ( 1.0 - l ) + vec3( 0.012, 0.005, -0.012 ) * l;
+	return pow( clamp( g, 0.0, 1.0 ), vec3( 2.2 ) );
+}`;
 
 const $ = (id) => document.getElementById(id);
 let TUT = null; // practice-ground tutorial (made once the page is ready)
@@ -34,7 +44,7 @@ const EASY = {gt: ['스포츠카', '스포츠카'], hyper: ['슈퍼카', '스포
 for (const sp of ALL) { const e = EASY[sp.id]; if (e) { sp.name = e[0]; sp.short = e[0]; sp.cls = e[1]; } } const CATS = ['전체', '초대형', '미니', '스포츠', '일상', '공공', '공사', '운반', '특수', '이륜', '하늘', '우주', '바다', '사람'];
 const inCat = (sp, c) => sp.cat === c || !!(sp.tags && sp.tags.includes(c));
 const SEA = (sp) => sp.kind === 'boat' || sp.kind === 'sub'; const WATER_MAPS = new Set(MAPS.filter(m => m.water).map(m => m.id));
-const unlocked = (id) => (S.unlocked || []).includes(id); const mapOK = (sp, id) => { const m = MAPS.find(x => x.id === id); if (m && m.planet && !unlocked(id)) return false; if (m && m.ground) return RACE_KINDS.has(sp.kind); return sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id); }; /* the stadium is for things that drive on wheels */ const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
+const unlocked = () => true; /* every map is open */ const mapOK = (sp, id) => { const m = MAPS.find(x => x.id === id); if (m && m.rocketOnly) return !!sp.rocket; if (m && m.orbit) return RACE_KINDS.has(sp.kind) || !!sp.rocket || !!sp.walk; if (m && m.ground) return RACE_KINDS.has(sp.kind); return sp.maps ? sp.maps.includes(id) : !SEA(sp) || WATER_MAPS.has(id); }; /* the stadium is for things that drive on wheels */ const homeMap = (sp) => (sp.maps ? sp.maps[0] : 'coast');
 const mapMsg = (sp) => (sp.maps ? `${sp.name}은(는) ${sp.maps.map(id => (MAPS.find(m => m.id === id) || {}).name).join(' · ')}에서만 탈 수 있어요` : '보트·잠수정은 바다·강·호수가 있는 맵에서만 탈 수 있어요');
 const buildAny = (spec, opt) => (spec.walk ? buildWalker(spec, opt) : spec.vS ? buildRocket(spec, opt) : spec.v5 ? buildExtra5(spec, opt) : spec.kind === 'car' ? buildCar(spec, opt) : spec.v4 ? buildExtra4(spec, opt) : spec.v3 ? buildExtra3(spec, opt) : buildExtraVehicle(spec, opt));
 const DEF = { carId: 'sedan', cat: '전체', paints: {}, mapId: 'city', tod: 'day', quality: isMobile ? 'medium' : 'high', res: '1', cam: 'third', steerMode: 'wheel', assist: 'on', vol: 80, fps: 'off', unlocked: [] };
@@ -193,26 +203,35 @@ W.scene.add(stars);
 const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.sprite(), color: 0xdfe8ff, fog: false, depthWrite: false })); moon.scale.setScalar(320); W.scene.add(moon);
 // cloud layer: a dome pinned to the far plane, two octaves of a tileable value-noise texture drifting with the wind
 const clouds = (() => {
-  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'); const img = x.createImageData(N, N); let sd = 12345; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  const oct = [[4, 0.5], [8, 0.26], [16, 0.13], [32, 0.07], [64, 0.04]].map(([g, w]) => { const a = new Float32Array(g * g); for (let i = 0; i < a.length; i++) a[i] = rnd(); return { g, w, a }; });
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'); const img = x.createImageData(N, N); let sd = 12345; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const oct = [[4, 0.46], [8, 0.25], [16, 0.13], [32, 0.08], [64, 0.05], [128, 0.03]].map(([g, w]) => { const a = new Float32Array(g * g); for (let i = 0; i < a.length; i++) a[i] = rnd(); return { g, w, a }; });
   const sm = (t) => t * t * (3 - 2 * t);
-  for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) { let v = 0; for (const o of oct) { const fx = px / N * o.g, fy = py / N * o.g; const i0 = Math.floor(fx), j0 = Math.floor(fy); const tx = sm(fx - i0), ty = sm(fy - j0); const i1 = (i0 + 1) % o.g, j1 = (j0 + 1) % o.g; const A = o.a; const a = A[j0 * o.g + i0], b = A[j0 * o.g + i1], cc = A[j1 * o.g + i0], d = A[j1 * o.g + i1]; v += o.w * ((a + (b - a) * tx) * (1 - ty) + (cc + (d - cc) * tx) * ty); } const k = (py * N + px) * 4; img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.min(255, v * 255); img.data[k + 3] = 255; }
-  x.putImageData(img, 0, 0); const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.NoColorSpace;
+  for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) { let v = 0; for (const o of oct) { const fx = px / N * o.g, fy = py / N * o.g; const i0 = Math.floor(fx), j0 = Math.floor(fy); const tx = sm(fx - i0), ty = sm(fy - j0); const i1 = (i0 + 1) % o.g, j1 = (j0 + 1) % o.g; const A = o.a; const a = A[j0 * o.g + i0], b = A[j0 * o.g + i1], cc = A[j1 * o.g + i0], d = A[j1 * o.g + i1]; v += o.w * ((a + (b - a) * tx) * (1 - ty) + (cc + (d - cc) * tx) * ty); } const k = (py * N + px) * 4; img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.max(0, Math.min(255, v * 255)); img.data[k + 3] = 255; }
+  x.putImageData(img, 0, 0); const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.BackSide,
-    uniforms: { uTex: { value: tex }, uT: { value: 0 }, uCover: { value: 0.5 }, uOp: { value: 0.95 }, uLit: { value: new THREE.Color(1.3, 1.3, 1.3) }, uShade: { value: new THREE.Color(0.66, 0.7, 0.78) }, uSun: { value: new THREE.Vector3(0, 1, 0) } },
+    uniforms: { uTex: { value: tex }, uT: { value: 0 }, uCover: { value: 0.5 }, uOp: { value: 0.95 }, uLit: { value: new THREE.Color(1.3, 1.3, 1.3) }, uShade: { value: new THREE.Color(0.66, 0.7, 0.78) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uCirrus: { value: 0.35 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-    fragmentShader: `uniform sampler2D uTex; uniform float uT, uCover, uOp; uniform vec3 uLit, uShade, uSun; varying vec3 vP;
-      void main(){ vec3 d = normalize(vP); if (d.y < 0.004) discard; vec2 uv = d.xz / (d.y + 0.15) * 0.42 + vec2(uT * 0.004, uT * 0.0015);
-        float n = texture2D(uTex, uv).r * 0.64 + texture2D(uTex, uv * 2.6 + 0.37).r * 0.36;
-        float a = smoothstep(uCover, uCover + 0.2, n) * smoothstep(0.0, 0.16, d.y) * uOp; if (a < 0.004) discard;
-        float lit = smoothstep(uCover, uCover + 0.42, n); float glow = pow(max(dot(d, uSun), 0.0), 6.0) * 0.45;
-        gl_FragColor = vec4(mix(uShade, uLit, lit) * (1.0 + glow), a);
+    fragmentShader: `uniform sampler2D uTex; uniform float uT, uCover, uOp, uCirrus; uniform vec3 uLit, uShade, uSun; varying vec3 vP;
+      float dens(vec2 uv){ float v = texture2D(uTex, uv).r * 0.58 + texture2D(uTex, uv * 2.7 + 0.37).r * 0.28 + texture2D(uTex, uv * 6.9 + 0.11).r * 0.14; return (v - 0.5) * 1.75 + 0.5; }
+      void main(){ vec3 d = normalize(vP); if (d.y < 0.004) discard;
+        vec2 base = d.xz / (d.y + 0.14) * 0.42; vec2 uv = base + vec2(uT * 0.004, uT * 0.0015);
+        vec2 w = vec2(texture2D(uTex, uv * 0.45 + 0.13).r, texture2D(uTex, uv * 0.45 + 0.71).r) - 0.5; uv += w * 0.1 + vec2(sin(uT * 0.013), cos(uT * 0.011)) * 0.004;
+        float n = dens(uv); float cov = smoothstep(uCover, uCover + 0.2, n);
+        vec2 toS = normalize(uSun.xz + vec2(1e-4)) * 0.03; float occ = max(dens(uv + toS * 1.5) - uCover, 0.0); /* cloud lying between this point and the sun */
+        float lit = exp(-occ * 5.5); float thick = smoothstep(uCover, uCover + 0.45, n);
+        float sunA = max(dot(d, uSun), 0.0); float rim = (1.0 - thick) * pow(sunA, 10.0) * 1.6; float fwd = pow(sunA, 4.0) * 0.35;
+        vec3 col = mix(uShade, uLit, clamp(lit * (1.0 - thick * 0.35) + 0.12, 0.0, 1.0)) * (1.0 + fwd) + uLit * rim;
+        float hz = smoothstep(0.0, 0.18, d.y); col = mix(mix(uShade, uLit, 0.7) * 0.92, col, hz); /* far clouds melt into the haze */
+        float a = cov * smoothstep(0.0, 0.12, d.y) * uOp;
+        vec2 cu = base * vec2(0.22, 1.5) * 0.7 + vec2(uT * 0.006, 0.0); float ci = smoothstep(0.52, 0.86, texture2D(uTex, cu).r * 0.7 + texture2D(uTex, cu * 3.1 + 0.5).r * 0.3) * uCirrus * smoothstep(0.03, 0.3, d.y); /* high wispy cirrus */
+        col = mix(uLit * (1.05 + fwd), col, a / max(a + ci * (1.0 - a), 1e-3)); a = a + ci * (1.0 - a);
+        if (a < 0.004) discard; gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat); m.frustumCulled = false; m.renderOrder = -1; return m;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(10, 64, 20, 0, Math.PI * 2, 0, Math.PI / 2), mat); m.frustumCulled = false; m.renderOrder = -1; return m;
 })(); W.scene.add(clouds);
-const CLOUD_TOD = { day: { cover: 0.56, op: 0.95, lit: [1.3, 1.3, 1.32], shade: [0.62, 0.67, 0.76] }, sunset: { cover: 0.58, op: 0.92, lit: [1.45, 0.92, 0.66], shade: [0.42, 0.36, 0.44] }, night: { cover: 0.56, op: 0.55, lit: [0.1, 0.12, 0.17], shade: [0.04, 0.05, 0.08] } };
+const CLOUD_TOD = { day: { cover: 0.55, op: 0.97, lit: [1.34, 1.33, 1.32], shade: [0.55, 0.6, 0.7], ci: 0.4 }, sunset: { cover: 0.57, op: 0.94, lit: [1.6, 0.95, 0.62], shade: [0.36, 0.3, 0.4], ci: 0.55 }, night: { cover: 0.56, op: 0.55, lit: [0.1, 0.12, 0.17], shade: [0.04, 0.05, 0.08], ci: 0.1 } };
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; W.scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x5a4b3a, 0.6); W.scene.add(hemi);
 const TOD = {
@@ -251,7 +270,7 @@ function applyTOD() {
     const L = { sun, hemi, sunDir, exposure: 1 }; map.light(L); renderer.toneMappingExposure = L.exposure; if (bloom) { bloom.strength = 0.35; bloom.threshold = 0.85; }
     let e2 = ENVS.get('sky:' + map.skyMode); if (!e2) { const es = new THREE.Scene(); es.background = new THREE.Color(map.skyMode === 'mars' ? 0x6a4a3a : 0x050608); const lt = new THREE.Mesh(new THREE.SphereGeometry(30, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })); lt.position.copy(map.sunDir).multiplyScalar(400); es.add(lt); e2 = pmrem.fromScene(es, 0, 1, 3000).texture; ENVS.set('sky:' + map.skyMode, e2); } W.scene.environment = e2; }
   W.skyK = -1; W.skyGain = sky.material.uniforms.uGain.value;
-  { const C = CLOUD_TOD[S.tod] || CLOUD_TOD.day, u = clouds.material.uniforms; u.uCover.value = C.cover; u.uOp.value = C.op; u.uLit.value.setRGB(...C.lit); u.uShade.value.setRGB(...C.shade); u.uSun.value.copy(sunDir); }
+  { const C = CLOUD_TOD[S.tod] || CLOUD_TOD.day, u = clouds.material.uniforms; u.uCover.value = C.cover; u.uOp.value = C.op; u.uLit.value.setRGB(...C.lit); u.uShade.value.setRGB(...C.shade); u.uSun.value.copy(sunDir); u.uCirrus.value = C.ci; }
   updateCarLights();
 }
 
@@ -277,7 +296,7 @@ class Particles {
   clear() { this.p.length = 0; this.g.setDrawRange(0, 0); }
 }
 const smoke = new Particles(700, TEX.smoke(), false); const sparks = new Particles(500, TEX.sprite(), true);
-const FX = makeFx({ W, audio, smoke, onBlink: (on) => $('fxBtn').classList.toggle('lit', on), getHeight: (x, z) => (W.map ? W.map.height(x, z) : 0), getWater: (x, z) => (W.map && W.map.water ? W.map.water(x, z) : null) }); FX.setScene(W.scene); // each vehicle's own function button
+const FX = makeFx({ W, audio, smoke, onBlink: (b, on) => { $('blkL').classList.toggle('lit', on && b === 1); $('blkR').classList.toggle('lit', on && b === -1); }, getHeight: (x, z) => (W.map ? W.map.height(x, z) : 0), getWater: (x, z) => (W.map && W.map.water ? W.map.water(x, z) : null) }); FX.setScene(W.scene); // each vehicle's own function button
 smoke.pts.renderOrder = 3; sparks.pts.renderOrder = 3; W.scene.add(smoke.pts, sparks.pts);
 // skid marks
 class Skids {
@@ -307,7 +326,7 @@ function setupPlayerCar() {
   if (garage.car && garage.car.root.parent === garage.turn) garage.turn.remove(garage.car.root);
   if (W.car && W.car.root.parent === W.scene) W.scene.remove(W.car.root);
   const car = getCar(spec); if (car.root.parent) car.root.parent.remove(car.root); car.repair(); neutral(car); if (W.blob) W.scene.remove(W.blob); W.blob = makeBlob(car); W.scene.add(W.blob);
-  if (car.stand) car.stand.visible = false; car.fxOn = false; car.dumpUp = false; car.ollie = 0; if (car.pourRig && car.pourRig.left != null) car.pourRig.left = 1; W.car = car; W.scene.add(car.root); W.veh = spec.walk ? new Walker(spec, car) : spec.rocket ? new Rocket(spec, car) : spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : spec.kind === 'boat' ? new Boat(spec, car) : spec.kind === 'sub' ? new Sub(spec, car) : new Vehicle(spec, car);
+  if (car.stand) car.stand.visible = false; car.fxOn = false; car.blink = 0; car.blkPeak = 0; car.dumpUp = false; car.ollie = 0; if (car.pourRig && car.pourRig.left != null) car.pourRig.left = 1; W.car = car; W.scene.add(car.root); W.veh = spec.walk ? new Walker(spec, car) : spec.rocket ? new Rocket(spec, car) : spec.kind === 'heli' ? new Heli(spec, car) : spec.kind === 'plane' ? new Plane(spec, car) : spec.kind === 'boat' ? new Boat(spec, car) : spec.kind === 'sub' ? new Sub(spec, car) : new Vehicle(spec, car);
   const st = spec.style; const heli = spec.kind === 'heli', plane = spec.kind === 'plane';
   for (const s of (spec.kind === 'car' || spec.kind === 'truck' ? [1, -1] : spec.kind === 'kart' ? [] : [0])) { const L = new THREE.SpotLight(0xfff4e0, 0, heli || plane ? 240 : 170, heli ? 0.55 : 0.48, 0.6, 1.6);
     if (heli) { L.position.set(0, 0.7, 2.1); L.target.position.set(0, -30, 26); } else if (plane) { L.position.set(1.6, 2.2, 0.5); L.target.position.set(1.6, -6, 40); } else { L.position.set(s * spec.shape.W / 2 * 0.6, st.hlY, spec.shape.L / 2 - 0.2); L.target.position.set(s * 1.2, 0, 30); }
@@ -320,7 +339,7 @@ function setupPlayerCar() {
 }
 function spawnCar() {
   if (W.spec) { placeCamera(true); return; }
-  if (W.veh && W.veh.isRocket) { if (W.map.space) { travel('spaceport', 'pad'); return; } rocketPlace(W.map, W.veh, null); updateCarVisual(0); W.camYaw = W.veh.hdg; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(W.map); W.dist = 0; W.lap = null; $('lap').classList.add('hidden'); placeCamera(true); return; }
+  if (W.veh && W.veh.isRocket) { if (W.map.space && S.mapId !== 'space') { travel(S.mapId === 'station' ? 'station' : 'spaceport', 'pad'); return; } rocketPlace(W.map, W.veh, null); updateCarVisual(0); W.camYaw = W.veh.hdg; W.car.repair(); skids.clear(); smoke.clear(); sparks.clear(); resetProps(W.map); W.dist = 0; W.lap = null; $('lap').classList.add('hidden'); placeCamera(true); return; }
   const m = W.map, v = W.veh; const heli = v instanceof Heli, plane = v instanceof Plane, sea = v instanceof Boat || v instanceof Sub; const sp = heli && m.heliSpawn ? m.heliSpawn : plane && m.planeSpawn ? m.planeSpawn : sea && v instanceof Sub && m.subSpawn ? m.subSpawn : sea && m.waterSpawn ? m.waterSpawn : m.spawn;
   if (W.race && W.race.T && racePlace()) return;
   let sx = sp.x, sz = sp.z; if (net.on) { const ids = [...net.players.keys()].sort(); const k = Math.max(0, ids.indexOf(net.id)); if (k) { const side = k % 2 ? 1 : -1, row = Math.ceil(k / 2); const lat = side * Math.min(row, 1) * (plane || heli ? 16 : sea ? 7 : 4.2), back = -(row - 1) * (plane || heli ? 24 : sea ? 14 : 9); sx += Math.cos(sp.yaw) * lat + Math.sin(sp.yaw) * back; sz += -Math.sin(sp.yaw) * lat + Math.cos(sp.yaw) * back; } }
@@ -343,7 +362,7 @@ function setupControls(kind) {
 }
 // ------------------------------------------------------------------ rockets: worlds and travelling between them
 const WORLDS = new Map(); let traveling = false; const marksEl = $('spaceMarks');
-function makeWorld(id) { const q = { density: Q().density, treeShadow: S.quality === 'high' || S.quality === 'ultra' }; return id === 'space' ? buildSpace() : WORLD_IDS.includes(id) ? buildPlanet(id) : id === 'spaceport' ? buildSpaceport(q) : buildMap(id, q); }
+function makeWorld(id) { const q = { density: Q().density, treeShadow: S.quality === 'high' || S.quality === 'ultra' }; return id === 'space' ? buildSpace() : id === 'station' ? buildStation() : WORLD_IDS.includes(id) ? buildPlanet(id) : id === 'spaceport' ? buildSpaceport(q) : buildMap(id, q); }
 function clearWorlds(keep) { for (const m of WORLDS.values()) if (m !== keep) { if (m.group.parent) m.group.parent.remove(m.group); dispose(m.group); } WORLDS.clear(); }
 const tv0 = new THREE.Vector3(), tv1 = new THREE.Vector3();
 function rocketPlace(m, v, from) { // where a rocket appears in world m (from = the world it came from, null = respawn)
@@ -351,11 +370,11 @@ function rocketPlace(m, v, from) { // where a rocket appears in world m (from = 
   const rs = m.rocketSpawn ? m.rocketSpawn(v.spec) : { x: m.spawn.x, z: m.spawn.z, yaw: m.spawn.yaw };
   if (m.space) { v.reset(0, 0, 0, hdg); v.landed = false; v.padStart = false; v.stage = 2; v.flight = 10;
     const pl = from && from.planet ? m.planets.find(p => p.id === from.planet) : null;
-    if (pl) { const e = m.planets[0]; tv0.copy(e.c).sub(pl.c).normalize(); tv1.copy(pl.c).addScaledVector(tv0, pl.r + pl.cap * 1.7); v.x = tv1.x; v.y = tv1.y; v.z = tv1.z; spaceAim(v, tv0); v.vx = tv0.x * 120; v.vy = tv0.y * 120; v.vz = tv0.z * 120; }
+    if (pl) { const e = m.planets[0]; tv0.copy(e.c).sub(pl.c).normalize(); if (pl.station) tv0.negate(); tv1.copy(pl.c).addScaledVector(tv0, pl.r + pl.cap * 1.7); v.x = tv1.x; v.y = tv1.y; v.z = tv1.z; spaceAim(v, tv0); v.vx = tv0.x * 120; v.vy = tv0.y * 120; v.vz = tv0.z * 120; }
     else { const mo = m.planets.find(p => p.id === 'moon'); tv0.copy(mo.c).normalize(); spaceAim(v, tv0); const s = Math.max(160, sp0 * 0.6); v.vx = tv0.x * s; v.vy = tv0.y * s; v.vz = tv0.z * s; v.hdg = Math.atan2(tv0.x, tv0.z); } // out of the air: pitched over, flying along above the Earth toward the Moon
     v.syncQ(); v.euler(); return; }
   const gy = v.ground(m, rs.x, rs.z); v.reset(rs.x, gy, rs.z, rs.yaw); v.stage = from && from.space ? 2 : 1;
-  if (from && from.space) { const hi = m.planet ? 230 : 600; v.y = gy + hi; v.landed = false; v.padStart = false; v.vy = -30; v.flight = 6; v.alt = hi; v.autoLand = true; } // comes down by itself; touch any control to fly it yourself
+  if (from && from.space) { const hi = m.planet ? 230 : 600; v.y = gy + hi; v.landed = false; v.padStart = false; v.vy = -30; v.flight = 6; v.alt = hi; v.autoLand = true; v.alHold = true; } // comes down by itself; touch any control to fly it yourself
   v.syncQ(); v.euler();
 }
 const qm = new THREE.Matrix4(); function spaceAim(v, dir) { // nose along dir, belly toward the world's "down"
@@ -374,8 +393,8 @@ async function travel(id, how) {
   await nextFrame(); fade.classList.remove('on'); traveling = false;
 }
 function unlockWorld(id) { // first rocket landing on a world opens it as a map for every vehicle
-  S.unlocked = S.unlocked || []; if (S.unlocked.includes(id)) return; S.unlocked.push(id); save();
-  const n = $('unlockNote'); n.innerHTML = `<b>${worldName(id)} 맵 잠금해제!</b><small>이제 어떤 탈것으로도 갈 수 있어요</small>`; n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove('on'), 5200);
+  S.unlocked = S.unlocked || []; if (!S.unlocked.includes(id)) { S.unlocked.push(id); save(); }
+  const n = $('unlockNote'); n.innerHTML = id === 'station' ? '<b>우주 정거장 도킹 성공!</b><small>차고에 차들이 기다리고 있어요</small>' : `<b>${worldName(id)} 착륙 성공!</b><small>깃발을 꽂았어요</small>`; n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove('on'), 5200);
 }
 function hookWorld(m) { // meteors hitting the ground near you
   if (!m || m._hooked) return; m._hooked = true;
@@ -384,8 +403,7 @@ function hookWorld(m) { // meteors hitting the ground near you
     const dc = m.dust || [0.6, 0.6, 0.6]; for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, sp = 3 + Math.random() * 9; smoke.spawn(x, y + 1, z, Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 3 + s, 3, 3 + Math.random() * 3, dc[0], dc[1], dc[2], 0.6, 0.6, 0); }
     W.shake = Math.max(W.shake, 0.8 * k); audio.crash && audio.crash(8 + 16 * k, 'metal'); };
 }
-marksEl.addEventListener('click', (e) => { const b = e.target.closest('.smark'); if (!b || !W.veh || !W.veh.isRocket || !W.map.space) return; W.veh.auto = b.dataset.id; for (const c of marksEl.children) c.classList.toggle('tgt', c === b); audioOn(); });
-marksEl.addEventListener('pointerdown', (e) => { if (e.target.closest('.smark')) e.stopPropagation(); });
+/* planet labels in space are plain text now: no shortcut taps */
 function rocketSky(v, map) { // climbing out of the air: the blue sky fades to black and the stars come out
   if (map.skyMode || S.tod === 'night') return; const k = Math.round(smooth(220, (map.exitAlt || 1500) * 1.02, v.alt || 0) * 50) / 50; if (k === W.skyK) return; W.skyK = k;
   sky.material.uniforms.uGain.value = W.skyGain * (1 - 0.93 * k); stars.visible = k > 0.35; if (W.scene.fog) W.scene.fog.density = map.fogDen * 0.78 * (1 - k * 0.95); renderer.toneMappingExposure = TOD[S.tod].exp * (1 - 0.25 * k);
@@ -433,7 +451,7 @@ const keys = new Set(); const touch = { gas: false, brake: false, hb: false, hor
 const isHeli = () => W.veh instanceof Heli; const isPlane = () => W.veh instanceof Plane; const isAir = () => isHeli() || isPlane(); const isSub = () => W.veh instanceof Sub; const isBoat = () => W.veh instanceof Boat; const isJoy = () => isAir() || isSub() || !!(W.veh && W.veh.isWalker);
 addEventListener('keydown', e => {
   if (e.repeat) return; keys.add(e.code);
-  if (mode === 'drive') { if (e.code === 'KeyC') setCam(S.cam === 'first' ? 'third' : 'first'); if (e.code === 'KeyR') spawnCar(); if (e.code === 'Escape') openMenu(); if (e.code === 'KeyH') hornPress(); if (e.code === 'KeyF') fxPress(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); }
+  if (mode === 'drive') { if (e.code === 'KeyC') setCam(S.cam === 'first' ? 'third' : 'first'); if (e.code === 'KeyR') spawnCar(); if (e.code === 'Escape') openMenu(); if (e.code === 'KeyH') hornPress(); if (e.code === 'KeyF') fxPress(); if (e.code === 'KeyQ') blinkPress(1); if (e.code === 'KeyX') blinkPress(-1); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); }
   else if (mode === 'garage' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !e.target.closest?.('input')) { e.preventDefault(); stepCar(e.code === 'ArrowRight' ? 1 : -1); }
   audioOn();
 });
@@ -444,10 +462,18 @@ function hornPress() {
   if (sp.kind === 'sub') { audio.ping ? audio.ping() : audio.bell(); W.sonar = 1; }
   else if (BELL(sp)) audio.bell();
 }
-function renderFxBtn(sp) { // the vehicle's own function: hazard lights, siren, dig, dump, pour, forks, jump, searchlight, smoke, photo, music
-  const b = $('fxBtn'); const f = fxOf(sp); if (!f) { b.classList.add('hidden'); return; } b.classList.remove('hidden');
+function renderFxBtn(sp) { // the vehicle's own function: siren, dig, dump, pour, forks, jump, searchlight, smoke, photo, music; plus the turn signals
+  renderBlink(sp); const b = $('fxBtn'); const f = fxOf(sp); if (!f) { b.classList.add('hidden'); return; } b.classList.remove('hidden');
   const on = mode === 'drive' && W.car && W.car.spec === sp && FX.isOn(W.car, f); $('fxIco').textContent = f.ico; $('fxLbl').textContent = on && f.l2 ? f.l2 : f.l; b.classList.toggle('on', on); b.classList.toggle('haz', f.t === 'hazard'); if (!on) b.classList.remove('lit'); b.setAttribute('aria-label', on && f.l2 ? f.l2 : f.l);
 }
+function renderBlink(sp) {
+  const ok = blinkOf(sp); $('blkL').classList.toggle('hidden', !ok); $('blkR').classList.toggle('hidden', !ok);
+  const b = mode === 'drive' && W.car && W.car.spec === sp ? (W.car.blink | 0) : 0; $('blkL').classList.toggle('on', b === 1); $('blkR').classList.toggle('on', b === -1);
+  if (!b) { $('blkL').classList.remove('lit'); $('blkR').classList.remove('lit'); }
+}
+// the stalk cancels itself once a turn toward the signalled side is done
+function blinkTick() { const car = W.car; if (!car) return; if (car.blink) { const st = (inp.steer || 0) * -car.blink; car.blkPeak = Math.max(car.blkPeak || 0, st); if (car.blkPeak > 0.45 && st < 0.08) { car.blink = 0; car.blkPeak = 0; renderBlink(car.spec); } } FX.tickBlink(car, true); }
+function blinkPress(side) { const car = W.car; if (!car || mode !== 'drive' || W.spec || !blinkOf(car.spec)) return; car.blink = (car.blink | 0) === side ? 0 : side; car.blkPeak = 0; if (!car.blink) audio.tick(false); renderBlink(car.spec); }
 function fxPress() { const car = W.car; if (!car || mode !== 'drive' || W.spec) return; const f = fxOf(car.spec); if (!f) return; FX.press(car, W.veh, f); renderFxBtn(car.spec); }
 const wheelEl = $('wheelUI'), knobEl = document.querySelector('#joyUI i'); let lastWheelRot = 1e9;
 function readInput(dt) {
@@ -472,7 +498,7 @@ function holdBtn(el, key, onDown) {
   el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-holdBtn($('gas'), 'gas'); holdBtn($('brake'), 'brake', () => { if (W.veh && W.veh.isWalker) W.veh.jumpReq = performance.now(); }); /* a quick tap on 점프 always jumps, even between frames */ holdBtn($('hbBtn'), 'hb'); holdBtn($('hornBtn'), 'horn', hornPress); $('fxBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); audioOn(); fxPress(); }); $('fxBtn').addEventListener('contextmenu', e => e.preventDefault()); holdBtn($('sl'), 'l'); holdBtn($('sr'), 'r');
+holdBtn($('gas'), 'gas'); holdBtn($('brake'), 'brake', () => { if (W.veh && W.veh.isWalker) W.veh.jumpReq = performance.now(); }); /* a quick tap on 점프 always jumps, even between frames */ holdBtn($('hbBtn'), 'hb'); holdBtn($('hornBtn'), 'horn', hornPress); $('fxBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); audioOn(); fxPress(); }); $('fxBtn').addEventListener('contextmenu', e => e.preventDefault()); for (const [id, sd] of [['blkL', 1], ['blkR', -1]]) { $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); audioOn(); blinkPress(sd); }); $(id).addEventListener('contextmenu', e => e.preventDefault()); } holdBtn($('sl'), 'l'); holdBtn($('sr'), 'r');
 (() => { const z = $('steerZone'); let id = null, a0 = 0, w0 = 0, joy = false;
   const ang = (e) => { const r = z.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
   const joyMove = (e) => { const r = z.getBoundingClientRect(); let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2); const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
@@ -506,7 +532,7 @@ function placeCamera(snap, dt = 0.016) {
     if (two) { const r = car.root.rotation; tmpE.set(r.x, r.y, r.z * 0.45, 'YXZ'); tmpQ.setFromEuler(tmpE); } else car.root.getWorldQuaternion(tmpQ);
     lookE.set((car.inter.lookPitch ?? (heli ? -0.1 : kind === 'plane' ? -0.09 : kind === 'bike' ? -0.12 : kind === 'bicycle' ? -0.2 : -0.07)) + W.look.pitch * 0.8 + clamp(v.axLong * 0.004, -0.04, 0.04), Math.PI + W.look.yaw, 0, 'YXZ'); cam.quaternion.copy(tmpQ).multiply(tmpQ2.setFromEuler(lookE));
     cam.position.x += (Math.random() - 0.5) * shake * 0.05; cam.position.y += (Math.random() - 0.5) * shake * 0.05;
-    const fov = (heli ? 72 : 70) + Math.min(sp * 0.08, 8); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.02) { cam.fov = fov; cam.near = 0.02; cam.updateProjectionMatrix(); }
+    const fov = (heli ? 72 : kind === 'car' || kind === 'truck' || kind === 'kart' ? 76 : 70) + Math.min(sp * 0.08, 8); if (Math.abs(cam.fov - fov) > 0.05 || cam.near !== 0.02) { cam.fov = fov; cam.near = 0.02; cam.updateProjectionMatrix(); }
     return;
   }
   if (v.loop && !v.loop.fall) { // chase the car around the loop from inside it
@@ -825,7 +851,8 @@ function driveUpdate(dt) {
   if (map.setLoad) map.setLoad(v.x, v.z, v.m || 1500, v.speed || 0, dt);
   if (!W.spec) v.update(dt, inp, map, map.props); updateProps(map.props, map, dt); // a watcher's own (hidden) car stays put if (W.hold && v.vx !== undefined) { v.vx *= 0.2; v.vz *= 0.2; if (v.gear < 1 && v.gear !== undefined) v.gear = 1; }
   handleEvents(); map.update && map.update(dt, W.time); if (TUT) TUT.update(dt);
-  updateCarVisual(dt); updateCarLights(); FX.tickCar(W.car, dt, true, fxOf(W.car.spec)); FX.tick(dt); particlesAndSkids(dt); blobUpdate();
+  if (W.map.voidY != null && W.veh && !W.veh.isRocket && (W.veh.y ?? 0) < W.map.voidY) spawnCar(); // fell off the station deck
+  updateCarVisual(dt); updateCarLights(); FX.tickCar(W.car, dt, true, fxOf(W.car.spec)); blinkTick(); FX.tick(dt); particlesAndSkids(dt); blobUpdate();
   if (v.isRocket) { const sh = rocketFx(W.car, v, map, smoke, sparks, dt); if (sh) W.shake = Math.max(W.shake, sh); rocketSky(v, map); }
   placeCamera(false, dt); if (map.onCam) map.onCam(W.cam, dt); updateMarks(marksEl, map, W.cam, innerWidth, innerHeight); if (REM.size && audio.ctx) { W.cam.getWorldDirection(lisF); lisU.set(0, 1, 0).applyQuaternion(W.cam.quaternion); audio.setListener(W.cam.position, lisF, lisU); } underwater(); if (map.lifeUpdate) map.lifeUpdate(dt, W.time, W.cam.position, !!W.under);
   const cp = W.car.root.position; sun.position.copy(cp).addScaledVector(sunDir, 180); sun.target.position.copy(cp);
@@ -930,6 +957,7 @@ const ART = {
   airport: `<defs><linearGradient id="aa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16213a"/><stop offset="1" stop-color="#5a6c8e"/></linearGradient></defs><rect width="300" height="150" fill="url(#aa)"/><rect y="98" width="300" height="52" fill="#3a4148"/><path d="M0 150 L120 100 H180 L300 150Z" fill="#26292e"/><path d="M150 104 V150" stroke="#fff" stroke-width="3" stroke-dasharray="10 8"/>${Array.from({ length: 9 }, (_, i) => `<circle cx="${122 - i * 14}" cy="${102 + i * 5.6}" r="1.8" fill="#ffd27a"/><circle cx="${178 + i * 14}" cy="${102 + i * 5.6}" r="1.8" fill="#ffd27a"/>`).join('')}<path d="M40 98 V56 h-8 l4 -12 h14 l4 12 h-8 V98Z" fill="#c8d0dc"/><rect x="34" y="44" width="18" height="8" fill="#7fd0ff"/><path d="M200 50 l40 -6 l18 -8 l6 2 l-12 10 l26 0 l6 -6 l5 0 l-4 10 l-40 6 l-16 14 l-7 0 l6 -14z" fill="#e8edf3"/><rect x="230" y="78" width="70" height="20" fill="#2a3038"/><path d="M230 78 q35 -14 70 0" fill="#3a424c"/>`,
   stunt: `<defs><linearGradient id="at" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ec2ff"/><stop offset="1" stop-color="#d4efff"/></linearGradient></defs><rect width="300" height="150" fill="url(#at)"/><rect y="96" width="300" height="54" fill="#6b7079"/><path d="M0 150 L0 112 Q60 70 120 112 L120 150Z" fill="#e8e8e8" opacity=".9"/><path d="M8 112 Q60 78 112 112" fill="none" stroke="#e33" stroke-width="4" stroke-dasharray="10 8"/><path d="M150 118 L220 82 L220 118Z" fill="#f2b400"/><path d="M150 118 L220 82" stroke="#222" stroke-width="3" stroke-dasharray="8 8"/>${[236, 248, 260, 242, 254, 248].map((x, i) => `<path d="M${x} ${118 - (i > 2 ? 10 : 0) - (i > 4 ? 10 : 0)} q4 -10 0 -14 q-4 4 0 14z" fill="#fff" stroke="#d22" stroke-width="1.5"/>`).join('')}${[60, 80, 170, 190, 280].map(x => `<path d="M${x} 140 l5 -12 l5 12z" fill="#ff7a00"/>`).join('')}<rect x="120" y="126" width="24" height="12" fill="#7b5a44"/><rect x="124" y="114" width="20" height="12" fill="#5a6b7a"/>`,
 };
+ART.station = `<defs><radialGradient id="aes" cx=".5" cy="1.9" r="1.35"><stop offset=".72" stop-color="#2f78c8"/><stop offset=".8" stop-color="#8fd0ff"/><stop offset=".83" stop-color="#05060a" stop-opacity="0"/></radialGradient></defs><rect width="300" height="150" fill="#05060a"/><circle cx="0" cy="0" r="1.3" fill="#fff" opacity=".85"/><circle cx="61" cy="37" r="0.7" fill="#fff" opacity=".85"/><circle cx="122" cy="74" r="0.7" fill="#fff" opacity=".85"/><circle cx="183" cy="111" r="0.7" fill="#fff" opacity=".85"/><circle cx="244" cy="148" r="0.7" fill="#fff" opacity=".85"/><circle cx="5" cy="35" r="1.3" fill="#fff" opacity=".85"/><circle cx="66" cy="72" r="0.7" fill="#fff" opacity=".85"/><circle cx="127" cy="109" r="0.7" fill="#fff" opacity=".85"/><circle cx="188" cy="146" r="0.7" fill="#fff" opacity=".85"/><circle cx="249" cy="33" r="0.7" fill="#fff" opacity=".85"/><circle cx="10" cy="70" r="1.3" fill="#fff" opacity=".85"/><circle cx="71" cy="107" r="0.7" fill="#fff" opacity=".85"/><circle cx="132" cy="144" r="0.7" fill="#fff" opacity=".85"/><circle cx="193" cy="31" r="0.7" fill="#fff" opacity=".85"/><circle cx="254" cy="68" r="0.7" fill="#fff" opacity=".85"/><circle cx="15" cy="105" r="1.3" fill="#fff" opacity=".85"/><circle cx="76" cy="142" r="0.7" fill="#fff" opacity=".85"/><circle cx="137" cy="29" r="0.7" fill="#fff" opacity=".85"/><circle cx="198" cy="66" r="0.7" fill="#fff" opacity=".85"/><circle cx="259" cy="103" r="0.7" fill="#fff" opacity=".85"/><circle cx="20" cy="140" r="1.3" fill="#fff" opacity=".85"/><circle cx="81" cy="27" r="0.7" fill="#fff" opacity=".85"/><circle cx="142" cy="64" r="0.7" fill="#fff" opacity=".85"/><circle cx="203" cy="101" r="0.7" fill="#fff" opacity=".85"/><circle cx="264" cy="138" r="0.7" fill="#fff" opacity=".85"/><circle cx="25" cy="25" r="1.3" fill="#fff" opacity=".85"/><circle cx="86" cy="62" r="0.7" fill="#fff" opacity=".85"/><circle cx="147" cy="99" r="0.7" fill="#fff" opacity=".85"/><circle cx="208" cy="136" r="0.7" fill="#fff" opacity=".85"/><circle cx="269" cy="23" r="0.7" fill="#fff" opacity=".85"/><circle cx="30" cy="60" r="1.3" fill="#fff" opacity=".85"/><circle cx="91" cy="97" r="0.7" fill="#fff" opacity=".85"/><circle cx="152" cy="134" r="0.7" fill="#fff" opacity=".85"/><circle cx="213" cy="21" r="0.7" fill="#fff" opacity=".85"/><rect width="300" height="150" fill="url(#aes)"/><path d="M20 150 Q150 96 280 150Z" fill="#3a86d6" opacity=".5"/><path d="M60 150 q30 -18 70 -8 q-20 10 -70 8z" fill="#5f9e52" opacity=".7"/><ellipse cx="150" cy="86" rx="98" ry="22" fill="#4e545c"/><ellipse cx="150" cy="86" rx="98" ry="22" fill="none" stroke="#38d8ff" stroke-width="1.6"/><ellipse cx="150" cy="86" rx="76" ry="16" fill="#05060a"/><ellipse cx="150" cy="86" rx="50" ry="11" fill="#7d848c"/><rect x="128" y="62" width="44" height="22" fill="#e4e6ea"/><rect x="134" y="70" width="32" height="14" fill="#2a2e34"/><rect x="138" y="76" width="9" height="6" fill="#d23"/><rect x="152" y="76" width="9" height="6" fill="#2a7"/><rect x="20" y="70" width="30" height="34" fill="#1a3470" stroke="#c9ccd2"/><rect x="250" y="70" width="30" height="34" fill="#1a3470" stroke="#c9ccd2"/><path d="M50 87h28M222 87h28" stroke="#9aa0a8" stroke-width="3"/>`; ART.space = `<defs><radialGradient id="asu" cx="1" cy=".35" r=".75"><stop offset="0" stop-color="#fff6d8"/><stop offset=".35" stop-color="#ffb030"/><stop offset=".42" stop-color="#ff7a10" stop-opacity=".55"/><stop offset=".6" stop-color="#ff7a10" stop-opacity="0"/></radialGradient></defs><rect width="300" height="150" fill="#04050a"/><circle cx="0" cy="0" r="1.3" fill="#fff" opacity=".85"/><circle cx="61" cy="37" r="0.7" fill="#fff" opacity=".85"/><circle cx="122" cy="74" r="0.7" fill="#fff" opacity=".85"/><circle cx="183" cy="111" r="0.7" fill="#fff" opacity=".85"/><circle cx="244" cy="148" r="0.7" fill="#fff" opacity=".85"/><circle cx="5" cy="35" r="1.3" fill="#fff" opacity=".85"/><circle cx="66" cy="72" r="0.7" fill="#fff" opacity=".85"/><circle cx="127" cy="109" r="0.7" fill="#fff" opacity=".85"/><circle cx="188" cy="146" r="0.7" fill="#fff" opacity=".85"/><circle cx="249" cy="33" r="0.7" fill="#fff" opacity=".85"/><circle cx="10" cy="70" r="1.3" fill="#fff" opacity=".85"/><circle cx="71" cy="107" r="0.7" fill="#fff" opacity=".85"/><circle cx="132" cy="144" r="0.7" fill="#fff" opacity=".85"/><circle cx="193" cy="31" r="0.7" fill="#fff" opacity=".85"/><circle cx="254" cy="68" r="0.7" fill="#fff" opacity=".85"/><circle cx="15" cy="105" r="1.3" fill="#fff" opacity=".85"/><circle cx="76" cy="142" r="0.7" fill="#fff" opacity=".85"/><circle cx="137" cy="29" r="0.7" fill="#fff" opacity=".85"/><circle cx="198" cy="66" r="0.7" fill="#fff" opacity=".85"/><circle cx="259" cy="103" r="0.7" fill="#fff" opacity=".85"/><circle cx="20" cy="140" r="1.3" fill="#fff" opacity=".85"/><circle cx="81" cy="27" r="0.7" fill="#fff" opacity=".85"/><circle cx="142" cy="64" r="0.7" fill="#fff" opacity=".85"/><circle cx="203" cy="101" r="0.7" fill="#fff" opacity=".85"/><circle cx="264" cy="138" r="0.7" fill="#fff" opacity=".85"/><circle cx="25" cy="25" r="1.3" fill="#fff" opacity=".85"/><circle cx="86" cy="62" r="0.7" fill="#fff" opacity=".85"/><circle cx="147" cy="99" r="0.7" fill="#fff" opacity=".85"/><circle cx="208" cy="136" r="0.7" fill="#fff" opacity=".85"/><circle cx="269" cy="23" r="0.7" fill="#fff" opacity=".85"/><circle cx="30" cy="60" r="1.3" fill="#fff" opacity=".85"/><circle cx="91" cy="97" r="0.7" fill="#fff" opacity=".85"/><circle cx="152" cy="134" r="0.7" fill="#fff" opacity=".85"/><circle cx="213" cy="21" r="0.7" fill="#fff" opacity=".85"/><rect width="300" height="150" fill="url(#asu)"/><circle cx="72" cy="104" r="26" fill="#c9a074"/><path d="M47 98h50M48 108h48M52 117h40" stroke="#8a6040" stroke-width="3" opacity=".7"/><ellipse cx="72" cy="104" rx="44" ry="9" fill="none" stroke="#e8dcc0" stroke-width="3" transform="rotate(-14 72 104)"/><circle cx="150" cy="40" r="7" fill="#c7744a"/><circle cx="118" cy="62" r="4" fill="#b9b8b4"/><path d="M178 120 l10 -36 l10 36z" fill="#eef1f4"/><path d="M182 120 l6 -24 l6 24z" fill="#d23"/><path d="M183 120 q5 22 10 0z" fill="#ffb040"/>`;
 const PART = { moon: ['#05060a', '#1a1c24', '#b9b8b4', '#8e8d89', 0], mars: ['#7a4a38', '#d8a47a', '#c7744a', '#8f4a30', 1], mercury: ['#05060a', '#1b1612', '#a8927e', '#7a6656', 0], venus: ['#b07830', '#e8be6a', '#6e5848', '#3e3230', 2], jupiter: ['#7a5a40', '#e2c8a0', '#8f969e', '#5e646c', 3], saturn: ['#5e5e66', '#e8dfc8', '#e8eef6', '#b6c6d8', 4], asteroid: ['#030305', '#0e0f14', '#6e6b68', '#4a4846', 5], sun: ['#ff7a10', '#ffd27a', '#3a1a10', '#1a0a06', 6] };
 function planetArt(id) { const [z, h, g1, g2, k] = PART[id] || PART.moon; const st = Array.from({ length: 22 }, (_, i) => `<circle cx="${(i * 61) % 300}" cy="${(i * 29) % 70}" r="${i % 5 ? 0.7 : 1.3}" fill="#fff" opacity="${k === 0 || k === 5 ? 0.85 : 0}"/>`).join('');
   const extra = k === 0 ? '<circle cx="232" cy="38" r="16" fill="#3d7fd0"/><path d="M220 32 q8 -6 18 2 q-6 8 -16 4z" fill="#6fae5a"/>' : k === 1 ? '<circle cx="240" cy="30" r="7" fill="#fff8e8" opacity=".9"/>' : k === 2 ? '<path d="M180 118 L214 70 L248 118Z" fill="#4a3a32"/><path d="M206 80 L214 70 L222 80Z" fill="#ff7a20"/><path d="M60 128 q40 -6 80 4" stroke="#ff6a10" stroke-width="3" fill="none"/>' : k === 3 ? '<path d="M0 110 q150 -18 300 0" stroke="#fff" stroke-width="2" opacity=".5" fill="none"/><ellipse cx="150" cy="118" rx="120" ry="10" fill="#9aa2aa"/><circle cx="210" cy="96" r="10" fill="#cfe8ff" opacity=".8"/>' : k === 4 ? '<circle cx="225" cy="44" r="22" fill="#e6d2a6"/><ellipse cx="225" cy="44" rx="44" ry="9" fill="none" stroke="#d9c49a" stroke-width="5" opacity=".9" transform="rotate(-18 225 44)"/>' : k === 5 ? '<circle cx="60" cy="40" r="9" fill="#5a5754"/><circle cx="250" cy="24" r="5" fill="#5a5754"/><path d="M200 20 l30 22" stroke="#ffb060" stroke-width="3"/>' : '<path d="M40 120 Q90 20 140 120" stroke="#ffd060" stroke-width="7" fill="none" opacity=".85"/><path d="M180 122 Q230 50 270 122" stroke="#ffb040" stroke-width="5" fill="none" opacity=".8"/>';
@@ -984,7 +1012,7 @@ let myReady = false; const myInfo = () => ({ name: S.netName, car: S.carId, pain
 const r3 = (x) => Math.round(x * 1000) / 1000, r2 = (x) => Math.round(x * 100) / 100;
 function packState() {
   const v = W.veh, car = W.car, r = car.root; const q = r.quaternion; let f = 0;
-  if (v.brk > 0.1) f |= 1; if (v.gear < 0) f |= 2; if (W.siren) f |= 4; if (car.dumpUp) f |= 16; if (inp.horn) f |= 32; if (car.fxOn) f |= 64;
+  if (v.brk > 0.1) f |= 1; if (v.gear < 0) f |= 2; if (W.siren) f |= 4; if (car.dumpUp) f |= 16; if (inp.horn) f |= 32; if (car.fxOn) f |= 64; if (car.blink === 1) f |= 128; else if (car.blink === -1) f |= 256;
   const ex = v instanceof Heli ? [r2(v.rotor), r2(v.joyX), r2(v.joyY)] : v instanceof Plane ? [r2(v.throttle), r2(v.joyX), r2(v.joyY)] : [r2(v.steer || 0), 0, 0];
   return [Math.round(performance.now()), r2(r.position.x), r2(r.position.y), r2(r.position.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w), r2(v.vx || 0), r2(v.vy || 0), r2(v.vz || 0), r2(v.speed || 0), r3(v.steerAngle || 0), Math.round(v.rpm || 0), r2(v.thr || 0), r2(v.ayLat || 0), r2(v.axLong || 0), f, ...ex, W.map ? W.map.id : ''];
 }
@@ -1086,7 +1114,7 @@ function updateRemotes(dt) {
     if (kind === 'car') { for (const w of car.wheels) { w.pivot.position.y = car.dims.wr; w.pivot.rotation.y = w.front ? steerA : 0; w.spin.rotation.x = rm.rot * w.flip; } if (car.inter) car.inter.steer.rotation.z = L(18) * 2.3; }
     else { const pv = { x: px, y: py + (car.dims.wr || 0), z: pz, yaw, pitch: -eul.x, roll: eul.z, wr: car.dims.wr || 0, speed, kmh: speed * 3.6, vLong: speed, steerAngle: steerA, steer: L(18), thr, rpm, ayLat: L(15), axLong: L(16), rotor: L(18), throttle: L(18), joyX: L(19), joyY: L(20), prop: rm.rot * 0.2 + now * 0.06 * L(18), q: [lerpQ.x, lerpQ.y, lerpQ.z, lerpQ.w], w: [0, 0, 0], wheels: [{ rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }, { rot: rm.rot, susp: 0 }] };
       if (kind === 'heli') pv.y = py; car.dumpUp = !!(f & 16); car.animate(pv, dt, false, S.tod === 'night'); }
-    car.fxOn = !!(f & 64); if (kind === 'car') car.dumpUp = !!(f & 16); FX.tickCar(car, dt, false, fxOf(rm.spec));
+    car.fxOn = !!(f & 64); car.blink = f & 128 ? 1 : f & 256 ? -1 : 0; FX.tickBlink(car, false); if (kind === 'car') car.dumpUp = !!(f & 16); FX.tickCar(car, dt, false, fxOf(rm.spec));
     car.root.position.set(px, py, pz); car.root.quaternion.copy(lerpQ);
     if (!rm.blob || rm.blobCar !== car) { if (rm.blob) W.scene.remove(rm.blob); rm.blob = makeBlob(car); rm.blobCar = car; W.scene.add(rm.blob); }
     if (kind === 'boat' || kind === 'sub') rm.blob.visible = false; else { const gy = map.height(px, pz); placeBlob(rm.blob, car, px, gy, pz, yaw, Math.max(0, py - gy)); }

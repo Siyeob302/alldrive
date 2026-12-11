@@ -36,6 +36,8 @@ export const MAPS = [
   { id: 'bridges', water: true, name: '다리 계곡', desc: '흔들리는 출렁다리, 철골 아치교, 나무다리가 있는 깊은 계곡', tags: ['다리 3개', '계곡', '보트 추천'] },
   { id: 'stunt', name: '스턴트 파크', desc: '점프대, 뱅크 벽, 볼링핀과 폐차 더미', tags: ['점프', '파괴', '놀이'] },
   { id: 'spaceport', solo: true, water: true, name: '우주 기지', desc: '로켓 발사대와 거대한 조립동, 활주로가 있는 바닷가 우주 기지. 로켓을 타고 우주로!', tags: ['로켓', '우주', '바다'] },
+  { id: 'station', orbit: true, solo: true, name: '우주 정거장', desc: '지구 위 궤도의 정거장 · 차들이 쉬는 큰 차고와 고리 도로, 낮은 중력', tags: ['우주', '차고', '낮은 중력'] },
+  { id: 'space', rocketOnly: true, solo: true, name: '우주', desc: '로켓을 타고 우주에서 출발! 진짜 크기의 태양과 행성들 사이를 날아요', tags: ['로켓 전용', '태양', '행성'] },
   { id: 'moon', planet: true, solo: true, name: '달', desc: '중력이 1/6! 크레이터 들판, 하늘에 떠 있는 지구, 가끔 떨어지는 운석', tags: ['행성', '낮은 중력', '운석'] },
   { id: 'mars', planet: true, solo: true, name: '화성', desc: '붉은 모래와 바위 언덕, 기지 돔과 탐사 로버', tags: ['행성', '붉은 사막'] },
   { id: 'mercury', planet: true, solo: true, name: '수성', desc: '태양이 엄청 크게 보이는 울퉁불퉁 크레이터 행성', tags: ['행성', '운석'] },
@@ -51,21 +53,38 @@ function std(o) { return new THREE.MeshStandardMaterial(o); }
 let TREE_SHADOW = true;
 function instanced(geo, mat, mats4, shadow = true) { const m = new THREE.InstancedMesh(geo, mat, mats4.length); mats4.forEach((M, i) => m.setMatrixAt(i, M)); m.castShadow = shadow; m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere();
   const cd = geo.userData.cards; if (!cd || DENS < 0.6 || !mats4.length) return m;
-  const g = new THREE.Group(); g.add(m); const c = new THREE.InstancedMesh(cd.geo, foliageMat(cd.kind), mats4.length); c.instanceMatrix = m.instanceMatrix; c.castShadow = shadow; c.receiveShadow = true; c.computeBoundingSphere(); g.add(c); return g; }
+  const g = new THREE.Group(); g.add(m); const c = new THREE.InstancedMesh(cd.geo, foliageMat(cd.kind), mats4.length); c.onBeforeRender = () => { GRASS_T.value = performance.now() / 1000; }; c.instanceMatrix = m.instanceMatrix; c.castShadow = shadow; c.receiveShadow = true; c.computeBoundingSphere(); g.add(c); return g; }
 // ---- foliage cards: leaf clusters / pine branches painted on transparent quads
-const FOL = {};
+const FOL = {}; const GRASS_T = { value: 0 }; // shared wind clock for grass and leaves
 function foliageTex(kind) {
-  if (FOL['t' + kind]) return FOL['t' + kind]; const c = cv(256, 256), g = c.getContext('2d'); g.clearRect(0, 0, 256, 256); const r = rng(kind.length * 31 + 7);
-  if (kind === 'pine') { // a branch: twig down the middle, needle tufts fanning out, thinning toward the tip
-    for (let b = 0; b < 3; b++) { const y0 = 40 + b * 70; g.strokeStyle = 'rgb(70,52,36)'; g.lineWidth = 3; g.beginPath(); g.moveTo(8, y0 + 20); g.lineTo(248, y0); g.stroke();
-      for (let i = 0; i < 70; i++) { const t = i / 70, x = 10 + t * 236, y = y0 + 20 - t * 20; const L = 26 * (1 - t * 0.6) * (0.7 + r() * 0.5); for (const s of [-1, 1]) { const a = s * (0.9 + r() * 0.4) + 0.25; const v = 40 + r() * 40; g.strokeStyle = `rgb(${20 + v * 0.25 | 0},${60 + v | 0},${30 + v * 0.4 | 0})`; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L * 0.4, y + Math.sin(a) * L); g.stroke(); } } } }
-  else { // leaves: many small ovals in mixed greens, darker inside
-    const base = kind === 'yellow' ? [215, 170, 40] : kind === 'autumn' ? [190, 80, 25] : [60, 120, 40];
-    for (let i = 0; i < 520; i++) { const a = r() * Math.PI * 2, d = Math.pow(r(), 0.6) * 116; const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d * 0.9; const sh = 0.6 + 0.5 * (1 - d / 116) * 0 + r() * 0.5; const k = d / 116;
-      g.fillStyle = `rgb(${base[0] * sh * (0.75 + k * 0.3) | 0},${base[1] * sh * (0.75 + k * 0.3) | 0},${base[2] * sh | 0})`; g.save(); g.translate(x, y); g.rotate(r() * 6.28); g.beginPath(); g.ellipse(0, 0, 7 + r() * 4, 3.5 + r() * 2, 0, 0, 7); g.fill(); g.restore(); } }
-  const t = tex(c); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return (FOL['t' + kind] = t);
+  if (FOL['t' + kind]) return FOL['t' + kind]; const N = 512, c = cv(N, N), g = c.getContext('2d'); g.clearRect(0, 0, N, N); const r = rng(kind.length * 31 + 7);
+  if (kind === 'pine') { // branches: a woody twig, dense needle sprays fanning out and thinning toward the tip, a few lighter new shoots
+    for (let b = 0; b < 3; b++) { const y0 = 80 + b * 140; g.strokeStyle = 'rgb(74,54,36)'; g.lineWidth = 5; g.beginPath(); g.moveTo(16, y0 + 40); g.quadraticCurveTo(260, y0 + 26, 496, y0); g.stroke();
+      for (let i = 0; i < 150; i++) { const t = i / 150, x = 18 + t * 476, y = y0 + 40 - t * 40; const L = 52 * (1 - t * 0.55) * (0.7 + r() * 0.5);
+        for (const s of [-1, 1]) for (let q = 0; q < 2; q++) { const a = s * (0.85 + r() * 0.5) + 0.3; const v = 34 + r() * 46 + (s < 0 ? 12 : 0); const tip = t > 0.85 && r() < 0.5; g.strokeStyle = tip ? `rgb(${92 + r() * 30 | 0},${150 + r() * 30 | 0},${60 + r() * 20 | 0})` : `rgb(${18 + v * 0.25 | 0},${52 + v | 0},${28 + v * 0.42 | 0})`; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L * 0.42 + (r() - 0.5) * 6, y + Math.sin(a) * L); g.stroke(); } } } }
+  else { // a leafy spray: twigs, then pointed leaves with a lighter midrib, lit from the top left, darker in the heart of the cluster
+    const base = kind === 'yellow' ? [222, 176, 44] : kind === 'autumn' ? [196, 84, 26] : [62, 122, 40]; const alt = kind === 'autumn' ? [214, 140, 40] : kind === 'yellow' ? [196, 150, 30] : [92, 140, 46];
+    g.strokeStyle = 'rgb(70,52,36)'; g.lineWidth = 3; for (let i = 0; i < 9; i++) { const a = r() * 6.283; g.beginPath(); g.moveTo(256, 256); g.quadraticCurveTo(256 + Math.cos(a + 0.4) * 90, 256 + Math.sin(a + 0.4) * 90, 256 + Math.cos(a) * 190, 256 + Math.sin(a) * 175); g.stroke(); }
+    const leaves = []; for (let i = 0; i < 950; i++) { const a = r() * Math.PI * 2, d = Math.pow(r(), 0.55) * 232; leaves.push([256 + Math.cos(a) * d, 256 + Math.sin(a) * d * 0.9, d / 232, r()]); }
+    leaves.sort((p, q) => p[2] - q[2]); // the shadowed heart of the cluster first, the bright outer leaves on top
+    for (const [x, y, k, rr] of leaves) { const len = 15 + r() * 9, wid = 6 + r() * 3.5, rot = r() * 6.28; const lightK = 0.62 + 0.38 * clamp(1 - ((x - 140) * 0.6 + (y - 120)) / 520, 0, 1); const sh = (0.72 + k * 0.4) * lightK * (0.85 + rr * 0.3);
+      const col = rr < 0.3 ? alt : base; g.save(); g.translate(x, y); g.rotate(rot);
+      g.fillStyle = `rgb(${Math.min(255, col[0] * sh) | 0},${Math.min(255, col[1] * sh) | 0},${Math.min(255, col[2] * sh) | 0})`;
+      g.beginPath(); g.moveTo(-len, 0); g.quadraticCurveTo(-len * 0.2, -wid, len, 0); g.quadraticCurveTo(-len * 0.2, wid, -len, 0); g.fill();
+      g.strokeStyle = `rgba(255,255,220,${0.12 + 0.12 * lightK})`; g.lineWidth = 1; g.beginPath(); g.moveTo(-len * 0.9, 0); g.lineTo(len * 0.85, 0); g.stroke(); g.restore(); } }
+  // mipmaps of a canvas average in black from the empty pixels (dark fringes): give empty pixels the leaf colour
+  const im = g.getImageData(0, 0, N, N).data; let sr = 0, sg = 0, sb = 0, sn = 0; for (let i = 0; i < im.length; i += 4) if (im[i + 3] > 128) { sr += im[i]; sg += im[i + 1]; sb += im[i + 2]; sn++; } sn = sn || 1;
+  const d = new Uint8Array(N * N * 4); for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) { const i = (yy * N + xx) * 4, o = ((N - 1 - yy) * N + xx) * 4; const a = im[i + 3]; d[o] = a > 8 ? im[i] : sr / sn; d[o + 1] = a > 8 ? im[i + 1] : sg / sn; d[o + 2] = a > 8 ? im[i + 2] : sb / sn; d[o + 3] = a; }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.needsUpdate = true; return (FOL['t' + kind] = t);
 }
-function foliageMat(kind) { return FOL['m' + kind] || (FOL['m' + kind] = new THREE.MeshStandardMaterial({ map: foliageTex(kind), alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85 })); }
+function foliageMat(kind) { if (FOL['m' + kind]) return FOL['m' + kind];
+  const m = new THREE.MeshStandardMaterial({ map: foliageTex(kind), alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 });
+  m.onBeforeCompile = (sh) => { sh.uniforms.uGT = GRASS_T; sh.vertexShader = 'uniform float uGT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  #ifdef USE_INSTANCING
+  { float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17; float h = max(position.y - 2.0, 0.0); /* leaves rustle, the crown sways a little more near the top */
+    float sw = sin(uGT * 1.3 + ph) * 0.022 * h + sin(uGT * 4.1 + ph * 2.3 + position.x * 2.0 + position.z * 1.7) * 0.035; transformed.x += sw; transformed.z += sw * 0.7; transformed.y += sin(uGT * 3.3 + ph + position.x * 3.0) * 0.02; }
+  #endif`); };
+  m.customProgramCacheKey = () => 'fol'; return (FOL['m' + kind] = m); }
 function cardQuad(parts, cx, cy, cz, w, h, ry, rx, shade) { const q = new THREE.PlaneGeometry(w, h); q.rotateX(rx); q.rotateY(ry); q.translate(cx, cy, cz); colorGeo(q, (x, y) => shade(x, y)); parts.push(q); }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
 function mat4(x, y, z, ry = 0, sx = 1, sy = sx, sz = sx, rx = 0, rz = 0) { _e.set(rx, ry, rz); _q.setFromEuler(_e); return new THREE.Matrix4().compose(_p.set(x, y, z), _q.clone(), _s.set(sx, sy, sz)); }
@@ -137,13 +156,14 @@ function leafyGeo(autumn) { // trunk with two limbs and seven lumpy leaf cluster
   const trunk = new THREE.CylinderGeometry(0.15, 0.27, 3.4, 7); trunk.translate(0, 1.7, 0); bark(trunk); parts.push(trunk);
   for (const [ax, az] of [[0.9, 0.3], [-0.7, -0.5]]) { const l = new THREE.CylinderGeometry(0.06, 0.11, 1.6, 5); l.translate(0, 0.8, 0); l.rotateZ(-ax * 0.7); l.rotateX(az * 0.7); l.translate(0, 2.7, 0); bark(l); parts.push(l); }
   const blobs = [[0, 5.0, 0, 1.8], [1.2, 4.3, 0.4, 1.4], [-1.15, 4.4, -0.5, 1.45], [0.3, 4.1, -1.15, 1.35], [-0.4, 4.25, 1.15, 1.35]];
-  for (const [bx, by, bz, br] of blobs) { let s = new THREE.IcosahedronGeometry(br * (0.9 + r() * 0.2), 1); s.deleteAttribute('uv'); s.deleteAttribute('normal'); s = mergeVertices(s); const p = s.attributes.position; const ph = r() * 10;
+  for (const [bx, by, bz, br] of blobs) { let s = new THREE.IcosahedronGeometry(br * (0.74 + r() * 0.16), 1); /* a dense core; the leaf sprays around it make the outline */ s.deleteAttribute('uv'); s.deleteAttribute('normal'); s = mergeVertices(s); const p = s.attributes.position; const ph = r() * 10;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const n = 1 + 0.2 * (Math.sin(x * 4.1 + ph) + Math.sin(y * 3.7 + ph * 1.3) + Math.sin(z * 4.9 + ph * 0.7)) / 3 + 0.07 * Math.sin(x * 11 + y * 9 + z * 13 + ph); p.setXYZ(i, x * n, y * n * 0.92, z * n); }
     s.translate(bx, by, bz); s.computeVertexNormals();
     const base = autumn === 'yellow' ? [0.85 + r() * 0.1, 0.66 + r() * 0.12, 0.12] : autumn ? [0.62 + r() * 0.3, 0.2 + r() * 0.22, 0.06] : [0.15 + r() * 0.07, 0.34 + r() * 0.12, 0.11];
     colorGeo(s, (x, y, z) => { const up = clamp((y - 3.4) / 3, 0, 1); const out = clamp(Math.hypot(x, z) / 2.2, 0, 1); const v = 0.62 + 0.32 * up + 0.2 * out; return [base[0] * v, base[1] * v, base[2] * v]; }); parts.push(s); }
   const geo = mergeAll(parts); const cp = []; const sh = (x, y) => { const v = 0.6 + 0.45 * clamp((y - 3.4) / 3, 0, 1); return [v, v, v]; };
-  for (const [bx, by, bz, br] of blobs) for (let i = 0; i < 4; i++) cardQuad(cp, bx + (r() - 0.5) * br * 0.6, by + (r() - 0.5) * br * 0.5, bz + (r() - 0.5) * br * 0.6, br * 2.5, br * 2.2, r() * Math.PI, (r() - 0.5) * 0.9, sh);
+  for (const [bx, by, bz, br] of blobs) for (let i = 0; i < 8; i++) { const a = r() * 6.283, e = (r() - 0.25) * 1.3; const ox = Math.cos(a) * Math.cos(e) * br * 0.55, oy = Math.sin(e) * br * 0.55, oz = Math.sin(a) * Math.cos(e) * br * 0.55; // leaf sprays all round the cluster, facing outward
+    cardQuad(cp, bx + ox, by + oy, bz + oz, br * 2.3, br * 2.0, Math.PI / 2 - a + (r() - 0.5) * 0.7, -e * 0.8 + (r() - 0.5) * 0.4, sh); }
   geo.userData.cards = { geo: mergeAll(cp), kind: autumn === 'yellow' ? 'yellow' : autumn ? 'autumn' : 'leaf' }; return (KIT[k] = geo);
 }
 function cactusGeo() {
@@ -236,7 +256,7 @@ export function resetProps(map) { for (const p of map.props) { [p.x, p.y, p.z] =
 function baseMap(id) {
   return { id, group: new THREE.Group(), colliders: new Colliders(16), props: [], nightMats: [], nightObjs: [], dayObjs: [], update: null, height: () => 0, surface: () => SURF.asphalt, spawn: { x: 0, z: 0, yaw: 0 }, fog: { day: 0xb9cbe0, sunset: 0xe2a77c, night: 0x0a0f1c }, fogDen: 0.0016 };
 }
-function parked(map, cars, rnd, skip = []) {
+export function parked(map, cars, rnd, skip = []) {
   const specs = CARS; const cache = new Map();
   for (const c of cars) {
     const pool = specs.filter(x => ['sedan', 'suv', 'hatch', 'taxi', 'van', 'ev', 'gt', 'retro', 'pickup', 'muscle'].includes(x.id) && !skip.includes(x.id)); const spec = pool[(rnd() * pool.length) | 0]; const col = spec.paints[(rnd() * spec.paints.length) | 0];
@@ -786,7 +806,6 @@ function hanokKit() {
   KIT.hanok = { walls, base, roof, ridge: mergeAll([ridge, ...rc]), wood: mergeAll(posts) }; return KIT.hanok;
 }
 // ------------------------------------------------------------------ ground cover: wind-blown grass tufts, wild flowers, dry scrub
-const GRASS_T = { value: 0 };
 function tuftTex(kind) {
   const k = 'tuft' + kind; if (KIT[k]) return KIT[k]; const c = cv(256, 256); const x = c.getContext('2d'); const R = rng(kind.length * 31 + 5);
   const pal = { green: [[78, 116, 44], [130, 172, 70], [178, 206, 104]], flower: [[78, 116, 44], [124, 166, 66], [170, 200, 98]], dry: [[120, 96, 52], [196, 170, 104], [232, 214, 156]], scrub: [[70, 78, 56], [120, 128, 92], [164, 168, 126]], snow: [[118, 102, 70], [176, 158, 112], [214, 200, 160]] }[kind];
@@ -813,7 +832,7 @@ function tuftGeo() {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return (KIT.tuftG = g);
 }
 function tuftMat(kind) {
-  const m = std({ map: tuftTex(kind), alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 1 });
+  const m = std({ map: tuftTex(kind), alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 1 });
   m.onBeforeCompile = (sh) => { sh.uniforms.uGT = GRASS_T; sh.vertexShader = 'uniform float uGT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   #ifdef USE_INSTANCING
   { float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23; float sway = (sin(uGT * 1.9 + ph) * 0.6 + sin(uGT * 3.3 + ph * 1.7) * 0.25) * 0.09 * position.y; transformed.x += sway; transformed.z += sway * 0.6; }

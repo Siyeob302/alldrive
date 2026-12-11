@@ -12,7 +12,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const G0 = 9.81;
 
 // ------------------------------------------------------------------ specs
-const base = { vS: true, kind: 'plane', hp: 0, torque: 0, z100: '—', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 1, curve: 'na', collK: 1, wheelR: 0.3, metal: 0.2, style: { hlY: 1, tlY: 1 }, inter: { accent: 0x40c8ff }, maps: ['spaceport'], drive: '로켓 추진' };
+const base = { vS: true, kind: 'plane', hp: 0, torque: 0, z100: '—', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 1, curve: 'na', collK: 1, wheelR: 0.3, metal: 0.2, style: { hlY: 1, tlY: 1 }, inter: { accent: 0x40c8ff }, maps: ['spaceport', 'station', 'space', 'moon', 'mars', 'mercury', 'venus', 'jupiter', 'saturn', 'asteroid', 'sun'], drive: '로켓 추진' };
 export const ROCKETS = [
   { ...base, id: 'rocketS', rocket: 'S', cat: '우주', tags: ['미니'], badge: 'R', name: '스카이 호퍼', short: '작은 로켓', cls: '작은 유인 로켓', engine: '액체 로켓 엔진 1기', mass: 18000, top: 5400,
     desc: '우주 기지 발사대에서 출발. 가속을 꾹 눌러 15초 넘게 올라가면 우주! 달·화성에 착륙할 수 있어요', twr: 2.35, sound: { type: 'rocket', big: 0 }, paints: ['#c8102e', '#1f5fb0', '#121314', '#f2b400', '#2e8b57'],
@@ -205,7 +205,7 @@ export class Rocket extends Plane {
     if (inp.up) this.throttle = Math.min(1, this.throttle + dt * 0.75); if (inp.down) this.throttle = Math.max(0, this.throttle - dt * 0.9);
     this.retro = space && !!inp.down && this.throttle <= 0.001;
     const touched = Math.abs(inp.joyX || 0) > 0.25 || Math.abs(inp.joyY || 0) > 0.25; // the player taking over cancels the autopilots
-    if (this.auto && (touched || !space)) this.auto = null; if (this.autoLand && (touched || inp.up || inp.down || space)) this.autoLand = false;
+    if (this.auto && (touched || !space)) this.auto = null; if (this.alHold && !touched && !inp.up && !inp.down) this.alHold = false; /* controls still held from the flight don't count: only a fresh touch takes over */ if (this.autoLand && (space || (!this.alHold && (touched || inp.up || inp.down)))) this.autoLand = false;
     if (this.wreck) { this.throttle = this.thr = 0; this.vx = this.vy = this.vz = 0; this.speed = this.kmh = this.vLong = 0; this.rpm = 0; this.boost = 0; this.alt = 0; this.airborne = false; this.onGround = true; this.euler(); return; }
     const g = space ? 0 : (map.gravity ?? G0); const gRef = space ? G0 : Math.max(g, 6); // engines stay strong on light worlds, so you can stop in time
     if (this.autoLand && !this.landed) this.landAuto(g, gRef);
@@ -232,6 +232,9 @@ export class Rocket extends Plane {
       const right = tv2.set(1, 0, 0).applyQuaternion(this.quat), front = tv3.set(0, 0, 1).applyQuaternion(this.quat);
       const wp = -this.joyY * 0.9, wy = -this.joyX * 0.9; this.wv.x += (wp - this.wv.x) * Math.min(1, h * 4); this.wv.y += (wy - this.wv.y) * Math.min(1, h * 4);
       tq.setFromAxisAngle(right, this.wv.x * h); tq2.setFromAxisAngle(front, this.wv.y * h); this.quat.premultiply(tq).premultiply(tq2).normalize(); void nose;
+      if (map.planets && Math.abs(this.joyX) < 0.08 && Math.abs(this.joyY) < 0.08) { // gentle aim assist: a world close to the nose pulls it the last few degrees
+        const n0 = this.nose(tv2.clone()); let best = null, bc = -1; for (const p of map.planets) { tv3.set(p.c.x - this.x, p.c.y - this.y, p.c.z - this.z); const d = tv3.length(); if (d < 1) continue; tv3.multiplyScalar(1 / d); const c = n0.dot(tv3); const cone = Math.cos(Math.min(0.35, Math.asin(Math.min(1, (p.r + p.cap) / d)) + 0.19)); if (c > cone && c > bc) { bc = c; best = tv3.clone(); } }
+        if (best) { tq.setFromUnitVectors(n0, best); tq2.identity().slerp(tq, 1 - Math.exp(-h * 0.9)); this.quat.premultiply(tq2).normalize(); } }
     } else { // tilt control: the stick leans the rocket toward / away from the camera, released = it stands up straight
       const sh = Math.sin(this.hdg), ch = Math.cos(this.hdg); const F = tv2.set(sh, 0, ch), Rt = tv3.set(-ch, 0, sh); const lim = 0.62;
       const tU = V(0, 1, 0).addScaledVector(F, Math.tan(clamp(this.joyY, -1, 1) * lim)).addScaledVector(Rt, Math.tan(clamp(this.joyX, -1, 1) * lim)).normalize();
@@ -241,10 +244,13 @@ export class Rocket extends Plane {
     }
     // forces
     const n2 = this.nose(tv); let ax = n2.x * thrA, ay = n2.y * thrA - g, az = n2.z * thrA;
-    if (space) { if (this.retro && this.speed > 0.5) { const s = Math.hypot(this.vx, this.vy, this.vz); const a = Math.min(30, s / h); ax -= this.vx / s * a; ay -= this.vy / s * a; az -= this.vz / s * a; } ax *= 1; }
+    if (space) { const s0 = Math.hypot(this.vx, this.vy, this.vz); const boost = 1 + s0 / 40; ax *= boost; ay *= boost; az *= boost; /* deep space: the faster you go the harder it pulls (warp) */ if (this.retro && s0 > 0.5) { const a = Math.min(Math.max(30, s0 * 0.9), s0 / h); ax -= this.vx / s0 * a; ay -= this.vy / s0 * a; az -= this.vz / s0 * a; } }
     else if (!map.vacuum) { const s = Math.hypot(this.vx, this.vy, this.vz); const k = (map.thin ? 1.2e-5 : 6e-5) * Math.exp(-Math.max(0, this.alt) / 2200); ax -= k * s * this.vx; ay -= k * s * this.vy; az -= k * s * this.vz; }
     this.vx += ax * h; this.vy += ay * h; this.vz += az * h;
-    if (space) { const s = Math.hypot(this.vx, this.vy, this.vz), cap = 1500; if (s > cap) { const k = cap / s; this.vx *= k; this.vy *= k; this.vz *= k; } }
+    if (space) { const s = Math.hypot(this.vx, this.vy, this.vz); let cap = 150000;
+      if (s > 1 && this.throttle > 0.05) { const k = 1 - Math.exp(-h * 1.4 * this.throttle); this.vx += (n2.x * s - this.vx) * k; this.vy += (n2.y * s - this.vy) * k; this.vz += (n2.z * s - this.vz) * k; } // flight assist: the path follows the nose
+      if (map.planets && s > 220) for (const p of map.planets) { const dx = p.c.x - this.x, dy = p.c.y - this.y, dz = p.c.z - this.z; const d = Math.hypot(dx, dy, dz); if ((this.vx * dx + this.vy * dy + this.vz * dz) / d < s * 0.3) continue; cap = Math.min(cap, 220 + Math.max(0, d - p.r - p.cap) * 0.9); } // slows down by itself when arriving
+      if (s > cap) { const k = cap / s; this.vx *= k; this.vy *= k; this.vz *= k; } }
     this.x += this.vx * h; this.y += this.vy * h; this.z += this.vz * h;
     if (space) return;
     // ground and sea
@@ -281,7 +287,7 @@ export function rocketCamera(cam, car, v, map, look, snap, dt) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 5);
   if (map.space) {
     cU.set(0, 0, -1).applyQuaternion(q); const back = H * 1.3 + (big ? 30 : 12);
-    cT.copy(P0).addScaledVector(cN, H * 0.6);
+    cT.copy(P0).addScaledVector(cN, H * 0.6 + (big ? 90 : 45)); // look past the nose: where you are heading sits just above the rocket, not under the HUD
     cP.copy(P0).addScaledVector(cN, -back * 0.5).addScaledVector(cU, H * 0.42 + 5);
     if (look.yaw) { cP.sub(cT).applyAxisAngle(cN, look.yaw).add(cT); } if (look.pitch) { cP.addScaledVector(cU, look.pitch * H); }
     camOff.lerp(cP.sub(P0), k); cam.position.copy(P0).add(camOff); cam.up.lerp(cU, snap ? 1 : 1 - Math.exp(-dt * 3)).normalize(); cam.lookAt(cT); // offset is smoothed, not the position: no lag at speed

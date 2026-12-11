@@ -787,7 +787,7 @@ function buildGolf(spec, opt) {
   const mate = buildRider({ kind: 'driver', suit: 0x1f8fff, suit2: 0x2a2f3a, skin: 0xe2b394, hair: 0x2e2118 }); body.add(mate.group); mate.group.traverse(o => { if (o.isMesh) o.castShadow = false; });
   mate.pose({ hip: V(-0.28, 0.92, -0.12), neck: V(-0.28, 1.47, -0.08), hands: [V(-0.14, 0.95, 0.12), V(-0.42, 0.95, 0.12)], feet: [V(-0.18, 0.35, 0.5), V(-0.38, 0.35, 0.5)], knee: [0.1, 1, 0.15], elbow: [0.6, -1, -0.2], footPitch: -0.35 });
   const cl = canvasScreen(512, 200);
-  const extra = { inter: interStub(V(0.27, 1.72, 0.0), { steer: swg, cluster: cl }), animate(v, dt) { truckAnim(root, v); spinWheels(wheels, v); swg.rotation.z = (v.steer || 0) * 2.2; } };
+  const extra = { inter: interStub(V(0.27, 1.6, 0.22), { steer: swg, cluster: cl }), animate(v, dt) { truckAnim(root, v); spinWheels(wheels, v); swg.rotation.z = (v.steer || 0) * 2.2; } };
   return finish(spec, { root, body, paint, deform: [cowl], glass, lampGroups, lamps: { head: [head], tail: [tail], rev: [] }, extra });
 }
 

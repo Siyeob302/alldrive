@@ -15,7 +15,13 @@ export function fxOf(sp) {
   if (id === 'drone') return { t: 'photo', ico: '📸', l: '사진' };
   if (id === 'kayak') return null;
   if (k === 'heli' || k === 'plane' || k === 'boat' || k === 'sub') return { t: 'light', ico: '🔦', l: '조명', l2: '조명 끄기' };
-  return { t: 'hazard', ico: '⚠️', l: '깜빡이', l2: '깜빡이 끄기' };
+  return null; // ordinary road vehicles: the left/right turn signals (blinkOf) are their buttons
+}
+// left/right turn signals for anything with lamps that drives on roads
+export function blinkOf(sp) {
+  if (!sp || sp.rocket || sp.walk) return false; const k = sp.kind, id = sp.id;
+  if (k === 'bicycle' || k === 'heli' || k === 'plane' || k === 'boat' || k === 'sub') return false;
+  return !['skate', 'kickboard', 'kayak', 'drone'].includes(id);
 }
 const TOGGLE = new Set(['siren', 'dig', 'dump', 'pour', 'lift', 'music', 'smoke', 'light', 'hazard']);
 export const fxToggles = (f) => !!f && TOGGLE.has(f.t);
@@ -82,7 +88,7 @@ export function makeFx(ctx) { // ctx: { W, audio, getHeight(x,z), getWater(x,z) 
       for (const s of [1, -1]) { const f = fr[s], r = rr[s]; out.push(f ? V(f.c.x + s * 0.02, f.c.y, f.b.max.z + 0.03) : V(s * (W2 - 0.12), yF, all.max.z + 0.03)); out.push(r ? V(r.c.x + s * 0.02, r.c.y + 0.02, r.b.min.z - 0.03) : V(s * (W2 - 0.12), yF, all.min.z - 0.03)); }
       return { out, size: clamp(W2 * 0.36, 0.26, 0.75) };
     });
-    const g = new THREE.Group(); g.name = 'hazard'; for (const p of spots.out) { const sp = new THREE.Sprite(amber); sp.scale.setScalar(spots.size); sp.position.copy(p); sp.renderOrder = 3; g.add(sp); const dot = new THREE.Mesh(new THREE.SphereGeometry(spots.size * 0.14, 8, 6), lampMat); dot.position.copy(p); g.add(dot); }
+    const g = new THREE.Group(); g.name = 'hazard'; spots.out.forEach((p, i) => { const side = i < 2 ? 1 : -1; /* +x is the left side */ const sp = new THREE.Sprite(amber); sp.scale.setScalar(spots.size); sp.position.copy(p); sp.renderOrder = 3; sp.userData.side = side; g.add(sp); const dot = new THREE.Mesh(new THREE.SphereGeometry(spots.size * 0.14, 8, 6), lampMat); dot.position.copy(p); dot.userData.side = side; g.add(dot); });
     g.visible = false; body.add(g); return g;
   }
   function rigBeam(car) {
@@ -138,6 +144,13 @@ export function makeFx(ctx) { // ctx: { W, audio, getHeight(x,z), getWater(x,z) 
             if (ph > 4.8 && ph < 5.4) { s.pourAcc += dt; if (s.pourAcc > 0.04) { s.pourAcc = 0; dirtBits(tmpV.x, tmpV.y, tmpV.z, 0, -0.5, 0, 4, 'dirt', 0.8); feedPile(tmpV.x, tmpV.z, 'dirt', 0.12); } }
             if (local && was < 4.8 && ph >= 4.8) audio.pour(true, 0.8); if (local && was < 5.5 && ph >= 5.5) audio.pour(false); s.ph = ph; } else if (s.ph != null) { s.ph = null; if (local) audio.pour(false); } }
       }
+    },
+    // turn signals: car.blink = 1 left, -1 right, 0 off; blinks the lamps on that side only
+    tickBlink(car, local) {
+      if (!car) return; const b = car.blink | 0; const s = st(car); if (!b && !s.haz) return; if (b && !s.haz) s.haz = rigHazard(car);
+      const on = !!b && ((performance.now() / 1000) % 0.74) < 0.38; const key = on ? b : 0; if (s.blk === key) return; s.blk = key;
+      s.haz.visible = true; for (const c of s.haz.children) c.visible = on && c.userData.side === b;
+      if (local && b) { audio.tick(on); ctx.onBlink && ctx.onBlink(b, on); } else if (local) ctx.onBlink && ctx.onBlink(0, false);
     },
     tick(dt) { stepPool(dirt, dt, 'dirt'); stepPiles(dt); },
   };

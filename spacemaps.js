@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, clamp, lerp, smooth, rng, Perlin, pix, tex, tnoise, normalFromHeight } from './util.js';
 import { Colliders } from './physics.js';
-import { SURF } from './maps.js';
+import { SURF, parked } from './maps.js';
 import { buildRocket, ROCKETS } from './rocket.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -285,21 +285,24 @@ export function buildSpace() {
   const map = baseMap('space', '우주'); const G = map.group; map.space = true; map.vacuum = true; map.gravity = 0; map.height = () => -1e6; map.fogDen = 0; map.fog = { day: 0x000000, sunset: 0x000000, night: 0x000000 }; map.skyMode = 'space';
   const RE = 7600; const P = [
     { id: 'earth', name: '지구', c: V(0, -RE - 1400, 0), r: RE, cap: 320, tex: earthTex(), atmo: 0x5aa8ff, clouds: true },
-    { id: 'moon', name: '달', c: V(2800, -2950, -21000), r: 1500, cap: 520, tex: moonTex(false), dw: true },
-    { id: 'mars', name: '화성', c: V(-19500, 7500, -13000), r: 2100, cap: 700, tex: marsTex(), atmo: 0xffa070, dw: true },
-    { id: 'venus', name: '금성', c: V(17000, 2500, -15000), r: 2500, cap: 800, tex: bandTex(51, [[226, 196, 140], [246, 228, 178], [212, 172, 108], [238, 214, 160]], { freq: 4, turb: 0.9 }), atmo: 0xffd890, dw: true },
-    { id: 'mercury', name: '수성', c: V(27000, 5200, 1500), r: 1100, cap: 420, tex: tintTex(moonTex(true), [0.86, 0.74, 0.62]), dw: true },
-    { id: 'sun', name: '태양', c: V(44000, 9500, 17000), r: 7000, cap: 2800, sun: true },
-    { id: 'jupiter', name: '목성', c: V(-38000, 9000, -36000), r: 8200, cap: 2800, tex: bandTex(61, [[198, 166, 128], [236, 222, 198], [168, 118, 84], [226, 200, 160], [150, 102, 72]], { freq: 15, turb: 0.55, spot: [-0.38, 1.1, 0.34, 0.11] }), atmo: 0xffe2b0, dw: true },
-    { id: 'saturn', name: '토성', c: V(-4000, 16000, -54000), r: 6200, cap: 2300, tex: bandTex(71, [[226, 206, 160], [242, 230, 194], [206, 182, 132], [234, 216, 172]], { freq: 19, turb: 0.2 }), rings: true, atmo: 0xffeac8, dw: true },
-    { id: 'asteroid', name: '소행성', c: V(-25000, 1500, -27500), r: 560, cap: 280, tex: tintTex(moonTex(true), [0.62, 0.6, 0.58]), lumpy: true, dw: true },
+    // true size ratios to the Earth (Moon 0.27, Mercury 0.38, Venus 0.95, Mars 0.53, Jupiter 11.2, Saturn 9.4, Sun 109); distances are squeezed so every world is reachable
+    { id: 'station', name: '우주 정거장', c: V(1900, 350, -7400), r: 260, cap: 520, station: true },
+    { id: 'moon', name: '달', c: V(6000, -4000, -38000), r: RE * 0.273, cap: 620, tex: moonTex(false), dw: true },
+    { id: 'mars', name: '화성', c: V(-70000, 22000, -60000), r: RE * 0.532, cap: 900, tex: marsTex(), atmo: 0xffa070, dw: true },
+    { id: 'venus', name: '금성', c: V(60000, 9000, -70000), r: RE * 0.949, cap: 1200, tex: bandTex(51, [[226, 196, 140], [246, 228, 178], [212, 172, 108], [238, 214, 160]], { freq: 4, turb: 0.9 }), atmo: 0xffd890, dw: true },
+    { id: 'mercury', name: '수성', c: V(230000, 20000, 160000), r: RE * 0.383, cap: 700, tex: tintTex(moonTex(true), [0.86, 0.74, 0.62]), dw: true },
+    { id: 'sun', name: '태양', c: V(2600000, 550000, 1000000), r: RE * 109.2, cap: 14000, sun: true },
+    { id: 'jupiter', name: '목성', c: V(-400000, 90000, -380000), r: RE * 11.21, cap: 3200, tex: bandTex(61, [[198, 166, 128], [236, 222, 198], [168, 118, 84], [226, 200, 160], [150, 102, 72]], { freq: 15, turb: 0.55, spot: [-0.38, 1.1, 0.34, 0.11] }), atmo: 0xffe2b0, dw: true },
+    { id: 'saturn', name: '토성', c: V(-60000, 160000, -820000), r: RE * 9.45, cap: 3000, tex: bandTex(71, [[226, 206, 160], [242, 230, 194], [206, 182, 132], [234, 216, 172]], { freq: 19, turb: 0.2 }), rings: true, atmo: 0xffeac8, dw: true },
+    { id: 'asteroid', name: '소행성', c: V(-110000, 6000, -95000), r: 560, cap: 280, tex: tintTex(moonTex(true), [0.62, 0.6, 0.58]), lumpy: true, dw: true },
   ];
   const sunP = P.find(p => p.sun); map.sunDir = sunP.c.clone().normalize();
   const sky = new THREE.Group(); G.add(sky); // follows the camera: stars + galaxy band
   const band = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.MeshBasicMaterial({ map: milkyTex(), side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false })); band.rotation.set(0.6, 0.3, 0.9); band.renderOrder = -100; sky.add(band);
   const stars = starfield(6500, 950, 12); stars.renderOrder = -99; sky.add(stars);
   for (const p of P) { const g = new THREE.Group(); G.add(g); p.g = g;
-    if (p.sun) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), sunMat()); g.add(m); p.mesh = m; const cor = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,244,214,1)', 'rgba(255,150,40,.32)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); cor.scale.setScalar(4.6); g.add(cor); p.cor = cor; continue; }
+    if (p.sun) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), sunMat()); g.add(m); p.mesh = m; const cor = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,244,214,1)', 'rgba(255,150,40,.32)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); cor.scale.setScalar(3.6); g.add(cor); p.cor = cor; continue; }
+    if (p.station) { const m = stationModel(); g.add(m); p.mesh = m; p.model = true; g.quaternion.setFromUnitVectors(V(0, 1, 0), p.c.clone().sub(P[0].c).normalize()); continue; } // deck faces away from the Earth, like on the station map
     const m = new THREE.Mesh(p.lumpy ? lumpyGeo(9) : new THREE.SphereGeometry(1, 96, 64), std({ map: p.tex, roughness: 0.95, metalness: 0, depthWrite: !!p.dw, fog: false })); g.add(m); p.mesh = m;
     if (p.clouds) { const cl = new THREE.Mesh(new THREE.SphereGeometry(1.006, 96, 64), std({ map: cloudTex(), transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, roughness: 1, fog: false })); g.add(cl); p.cl = cl; }
     if (p.rings) { const rg = new THREE.Mesh(ringGeo(1.3, 2.35), std({ map: ringTex(), transparent: false, alphaTest: 0.04, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide, roughness: 0.9, fog: false })); rg.rotation.set(0.42, 0, 0.18); g.add(rg); p.ring = rg; g.rotation.z = 0.12; }
@@ -314,7 +317,9 @@ export function buildSpace() {
   const tmp = V();
   map.onCam = (cam) => { // keep sky around the camera, shrink bodies into range (same look, never clipped), draw far ones first
     sky.position.copy(cam.position); sky.scale.setScalar(cam.far * 0.85 / 1000); const lim = cam.far * 0.62; const order = bodies.map(p => ({ p, d: cam.position.distanceTo(p.c) })).sort((a, b) => b.d - a.d);
-    order.forEach(({ p, d }, k) => { const s = Math.min(1, lim / Math.max(1, d)); tmp.copy(p.c).sub(cam.position).multiplyScalar(s).add(cam.position); p.g.position.copy(tmp); p.g.scale.setScalar(p.r * s); const base = -90 + k * 4;
+    order.forEach(({ p, d }, k) => { const s = Math.min(1, lim / Math.max(1, d)); tmp.copy(p.c).sub(cam.position).multiplyScalar(s).add(cam.position); p.g.position.copy(tmp); p.g.scale.setScalar(p.r * s); const base = -90 + k * 4; p.dist = d - p.r;
+      if (p.model) return; // the station is a real object: drawn with the rocket, not behind it
+      if (p.dw) p.mesh.material.depthWrite = (d - p.r) * s > 120; // a huge world shrunk close to the camera must not hide the rocket
       p.mesh.renderOrder = base; if (p.ring) p.ring.renderOrder = base + 1; if (p.cl) p.cl.renderOrder = base + 1; if (p.atmoM) { p.atmoM.renderOrder = base + 2; p.atmoM.material.uniforms.sd.value.copy(map.sunDir); } if (p.cor) p.cor.renderOrder = base + 3; p.dist = d - p.r; }); };
   map.update = (dt, t) => { const e = P[0]; e.mesh.rotation.y = t * 0.0015; e.cl.rotation.y = t * 0.004; sunP.mesh.material.uniforms.t.value = t; for (const p of P) if (p.dw && !p.lumpy) p.mesh.rotation.y = t * 0.003; ast.mesh.rotation.y = t * 0.02; field.mesh.rotation.y = t * 0.004; };
   const tilt = new THREE.Euler(1.2, 0, 0.35); P[0].mesh.rotation.copy(tilt); P[0].cl.rotation.copy(tilt);
@@ -437,15 +442,134 @@ export function buildPlanet(kind) {
   return map;
 }
 
-// ------------------------------------------------------------------ planet markers shown while flying in space (name + distance, edge arrows when off screen)
+// ------------------------------------------------------------------ planet labels shown while flying in space (name + distance; not buttons)
 const mv = V();
 export function updateMarks(el, map, cam, W, H) {
   if (!map || !map.space) { if (el.dataset.on) { el.innerHTML = ''; el.dataset.on = ''; } return; }
-  if (!el.dataset.on) { el.dataset.on = '1'; el.innerHTML = map.planets.map(p => `<button class="smark" data-id="${p.id}" aria-label="${p.name}로 가기"><i></i><span>${p.name}</span><b></b></button>`).join(''); }
+  if (!el.dataset.on) { el.dataset.on = '1'; el.innerHTML = map.planets.map(p => `<div class="smark" data-id="${p.id}"><i></i><span>${p.name}</span><b></b></div>`).join(''); }
   const kids = el.children; const offs = []; map.planets.forEach((p, i) => { const k = kids[i]; mv.copy(p.c).sub(cam.position).setLength(cam.far * 0.5).add(cam.position).project(cam); const behind = mv.z > 1; const x = mv.x, y = mv.y; const off = behind || Math.abs(x) > 0.92 || Math.abs(y) > 0.86;
     k.classList.toggle('off', off); if (off) offs.push(k); else k.style.transform = `translate(${((x + 1) / 2 * W) | 0}px,${((1 - y) / 2 * H) | 0}px)`;
     const d = Math.max(0, cam.position.distanceTo(p.c) - p.r); k.lastChild.textContent = d > 999 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm'; });
-  // worlds that are off screen line up as tappable rows (never stacked on top of each other)
-  const per = Math.max(1, Math.floor((W - 380) / 100)); offs.forEach((k, n) => { const row = (n / per) | 0, col = n % per, cnt = Math.min(per, offs.length - row * per); k.style.transform = `translate(${(W / 2 - cnt * 50 + col * 100 + 30) | 0}px,${H - 30 - row * 40}px)`; }); // bottom middle, between the stick and the pedals
+  // plain labels only: a world that is off screen simply has no label (steer toward it by eye)
+}
+// ================================================================== the orbital station: a drivable deck with a hangar (차고) full of parked cars, the Earth far below
+const ST = { plaza: 130, r0: 198, r1: 232, sw: 11, spokes: [Math.PI / 6, Math.PI * 5 / 6, Math.PI * 7 / 6, Math.PI * 11 / 6] };
+function deckTex() { // ring road: dark metal plates, yellow edge lines, white centre dashes (u across the road, v along it)
+  const c = canvas(512, 1024), g = c.getContext('2d'); g.fillStyle = '#3c4148'; g.fillRect(0, 0, 512, 1024); const r = rng(9);
+  for (let i = 0; i < 6000; i++) { const v = 52 + r() * 40; g.fillStyle = `rgba(${v},${v + 4},${v + 8},.3)`; g.fillRect(r() * 512, r() * 1024, 2, 2); }
+  for (let y = 0; y < 1024; y += 128) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, y, 512, 3); g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, y + 3, 512, 2); }
+  for (let x = 64; x < 512; x += 128) { g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(x, 0, 2, 1024); }
+  g.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i < 30; i++) g.fillRect(120 + r() * 280, r() * 1024, 6 + r() * 20, 80 + r() * 200); // tyre marks
+  g.fillStyle = '#e2b400'; g.fillRect(18, 0, 10, 1024); g.fillRect(484, 0, 10, 1024); g.fillStyle = '#e8e8e8'; g.fillRect(251, 0, 10, 480);
+  return ctex(c);
+}
+function solarTex() { const c = canvas(256, 512), g = c.getContext('2d'); g.fillStyle = '#0d1a3a'; g.fillRect(0, 0, 256, 512);
+  for (let y = 0; y < 512; y += 32) for (let x = 0; x < 256; x += 32) { const v = 30 + ((x * 7 + y * 3) % 23); g.fillStyle = `rgb(${v - 14},${v + 6},${v + 60})`; g.fillRect(x + 2, y + 2, 28, 28); g.fillStyle = 'rgba(160,190,255,.12)'; g.fillRect(x + 2, y + 2, 28, 3); }
+  g.fillStyle = '#c9ccd2'; g.fillRect(0, 0, 256, 3); g.fillRect(0, 509, 256, 3); g.fillRect(126, 0, 4, 512); return ctex(c); }
+function hullTex() { const c = canvas(512, 512), g = c.getContext('2d'); g.fillStyle = '#e4e6ea'; g.fillRect(0, 0, 512, 512); const r = rng(31);
+  for (let y = 0; y < 512; y += 64) for (let x = 0; x < 512; x += 128) { const v = 214 + r() * 26; g.fillStyle = `rgb(${v},${v + 2},${v + 5})`; g.fillRect(x + 2, y + 2, 124, 60); g.fillStyle = 'rgba(0,0,0,.18)'; for (const [a, b] of [[6, 6], [118, 6], [6, 54], [118, 54]]) g.fillRect(x + a, y + b, 3, 3); }
+  for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(80,70,60,${0.02 + r() * 0.05})`; g.fillRect(r() * 512, r() * 512, 1 + r() * 3, 10 + r() * 80); } return ctex(c); }
+function bayTex() { // hangar floor: epoxy grey, white parking bays, yellow lane and the ALL DRIVE logo
+  const c = canvas(1024, 1024), g = c.getContext('2d'); g.fillStyle = '#5d636b'; g.fillRect(0, 0, 1024, 1024); const r = rng(12);
+  for (let i = 0; i < 9000; i++) { const v = 80 + r() * 30; g.fillStyle = `rgba(${v},${v + 3},${v + 8},.25)`; g.fillRect(r() * 1024, r() * 1024, 3, 3); }
+  g.strokeStyle = '#f2f2f2'; g.lineWidth = 6; const sx = 1024 / 84, sz = 1024 / 80; // texture spans the 84 x 80 m floor
+  for (let k = -3; k <= 4; k++) { const x = (42 + k * 10.5 - 5.25) * sx; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 13 * sz); g.stroke(); }
+  for (const s of [0, 1]) for (let k = 0; k <= 5; k++) { const z = (14 + k * 10) * sz, x0 = s ? 1024 : 0, x1 = s ? 1024 - 13 * sx : 13 * sx; g.beginPath(); g.moveTo(x0, z); g.lineTo(x1, z); g.stroke(); }
+  g.fillStyle = '#e2b400'; for (let z = 16; z < 80; z += 6) g.fillRect(512 - 5, z * sz, 10, 3 * sz);
+  g.fillStyle = 'rgba(255,255,255,.16)'; g.font = '900 120px Rajdhani, "Arial Black", sans-serif'; g.textAlign = 'center'; g.fillText('ALL DRIVE', 512, 640); return ctex(c, [1, 1]); }
+function annulus(r0, r1, seg, vLen, a0 = 0, a1 = Math.PI * 2) { // flat ring with u across / v along the ring (counter-clockwise from above)
+  const pos = [], uv = [], nrm = [], idx = []; for (let i = 0; i <= seg; i++) { const a = a0 + (a1 - a0) * i / seg, ca = Math.cos(a), sa = Math.sin(a), arc = a * (r0 + r1) / 2 / vLen; pos.push(ca * r0, 0, sa * r0, ca * r1, 0, sa * r1); uv.push(0, arc, 1, arc); nrm.push(0, 1, 0, 0, 1, 0); if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setIndex(idx); return g; }
+function arcRail(B, M, map, R, a0, a1, glow) { // railing along an arc: posts, two rails, a glowing kick strip; colliders along it
+  const L = (a1 - a0) * R; const np = Math.max(2, Math.ceil(L / 4));
+  for (let i = 0; i <= np; i++) { const a = a0 + (a1 - a0) * i / np; B.box(M.rail, 0.18, 1.15, 0.18, Math.cos(a) * R, 0.57, Math.sin(a) * R); }
+  for (const [y, t, mat] of [[1.12, 0.09, M.rail], [0.62, 0.06, M.rail], [0.06, 0.07, glow]]) { const g = new THREE.TorusGeometry(R, t, 5, Math.max(8, Math.ceil(np * 1.5)), a1 - a0); g.rotateX(Math.PI / 2); g.rotateY(-a0); g.translate(0, y, 0); B.add(mat, g); }
+  const ns = Math.max(1, Math.ceil(L / 7)); for (let i = 0; i < ns; i++) { const p = a0 + (a1 - a0) * i / ns, q = a0 + (a1 - a0) * (i + 1) / ns; map.colliders.add({ t: 's', ax: Math.cos(p) * R, az: Math.sin(p) * R, bx: Math.cos(q) * R, bz: Math.sin(q) * R, r: 0.35, kind: 'metal', e: 0.25, h: 1.2 }); }
+}
+function lineRail(B, M, map, ax, az, bx, bz, glow) { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 4)), ang = Math.atan2(bz - az, bx - ax);
+  for (let i = 0; i <= n; i++) { const t = i / n; B.box(M.rail, 0.18, 1.15, 0.18, lerp(ax, bx, t), 0.57, lerp(az, bz, t)); }
+  for (const [y, t, mat] of [[1.12, 0.18, M.rail], [0.62, 0.12, M.rail], [0.06, 0.14, glow]]) B.box(mat, L, t, t, (ax + bx) / 2, y, (az + bz) / 2, -ang);
+  map.colliders.add({ t: 's', ax, az, bx, bz, r: 0.35, kind: 'metal', e: 0.25, h: 1.2 }); }
+function stationParts(B, M, k = 1) { // the structure seen from far away and from the deck alike (k scales metres to model units)
+  const s = (v) => v * k;
+  const hub = new THREE.CylinderGeometry(s(34), s(24), s(70), 32); hub.translate(0, s(-2.4 - 35), 0); B.add(M.hull, hub);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.3; const g = new THREE.CylinderGeometry(s(7), s(7), s(60), 20); g.rotateZ(Math.PI / 2); g.translate(s(56), s(-30 - (i % 2) * 18), 0); g.rotateY(a); B.add(M.hull, g); }
+  for (const a of ST.spokes) { const g = new THREE.BoxGeometry(s(ST.r1 - 20), s(5), s(5)); g.translate(s((ST.r1 - 20) / 2 + 10), s(-8), 0); g.rotateY(-a); B.add(M.truss, g); const d = new THREE.BoxGeometry(s(ST.r1 - 30), s(3), s(3)); d.rotateZ(0.32); d.translate(s((ST.r1 - 30) / 2 + 18), s(-30), 0); d.rotateY(-a); B.add(M.truss, d); }
+  for (const sx of [1, -1]) { const g = new THREE.BoxGeometry(s(400), s(7), s(7)); g.translate(sx * s(ST.r1 + 200), s(-6), 0); B.add(M.truss, g);
+    for (let i = 0; i < 4; i++) { const x = sx * s(ST.r1 + 70 + i * 92); for (const sz of [1, -1]) { const p = new THREE.BoxGeometry(s(62), s(0.6), s(150)); p.translate(0, 0, sz * s(84)); p.rotateX(-0.5); p.translate(x, s(-6), 0); B.add(M.solar, p); }
+      const mast = new THREE.BoxGeometry(s(3), s(3), s(320)); mast.translate(x, s(-6), 0); B.add(M.truss, mast); }
+    const rad = new THREE.BoxGeometry(s(30), s(70), s(0.8)); rad.translate(sx * s(ST.r1 + 34), s(-45), s(14)); B.add(M.hull, rad); }
+}
+function stationModel() { // small copy of the drivable station for the space map (1 unit = 260 m)
+  const k = 1 / 260, G = new THREE.Group(), B = new Batch();
+  const M = { hull: std({ map: hullTex(), roughness: 0.55, metalness: 0.2, fog: false }), truss: std({ color: 0x9aa0a8, roughness: 0.5, metalness: 0.6, fog: false }), solar: std({ map: solarTex(), roughness: 0.35, metalness: 0.5, side: THREE.DoubleSide, fog: false }), deck: std({ color: 0x5a6068, roughness: 0.8, metalness: 0.3, fog: false }), road: std({ color: 0x3c4148, roughness: 0.8, fog: false }), lamp: std({ color: 0x9fe8ff, emissive: 0x6fdfff, emissiveIntensity: 2, fog: false }) };
+  const plaza = new THREE.CylinderGeometry(ST.plaza * k, ST.plaza * k, 2.4 * k, 48); plaza.translate(0, -1.2 * k, 0); B.add(M.deck, plaza);
+  const ring = new THREE.LatheGeometry([new THREE.Vector2(ST.r0 * k, -2.4 * k), new THREE.Vector2(ST.r1 * k, -2.4 * k), new THREE.Vector2(ST.r1 * k, 0), new THREE.Vector2(ST.r0 * k, 0), new THREE.Vector2(ST.r0 * k, -2.4 * k)], 64); B.add(M.road, ring);
+  for (const a of ST.spokes) { const g = new THREE.BoxGeometry((ST.r0 - ST.plaza + 8) * k, 2.4 * k, ST.sw * 2 * k); g.translate((ST.plaza + ST.r0) / 2 * k, -1.2 * k, 0); g.rotateY(-a); B.add(M.deck, g); }
+  B.box(M.hull, 86 * k, 19 * k, 82 * k, 0, 9.5 * k, -76 * k); const glow = new THREE.TorusGeometry(ST.r1 * k, 0.6 * k, 4, 96); glow.rotateX(Math.PI / 2); B.add(M.lamp, glow);
+  stationParts(B, M, k); B.flush(G, false); return G;
+}
+export function buildStation() {
+  const map = baseMap('station', '우주 정거장'); const G = map.group; const B = new Batch();
+  map.gravity = 5; map.vacuum = true; map.planet = 'station'; map.exitAlt = 700; map.skyMode = 'moon'; map.skyColor = 0x000000; map.voidY = -60;
+  map.fog = { day: 0, sunset: 0, night: 0 }; map.fogDen = 0; map.sunDir = V(0.55, 0.5, 0.67).normalize(); map.surface = () => SURF.concrete;
+  const M = { hull: std({ map: hullTex(), color: 0xc4c8ce, roughness: 0.55, metalness: 0.2 }), truss: std({ color: 0x9aa0a8, roughness: 0.45, metalness: 0.65 }), solar: std({ map: solarTex(), roughness: 0.32, metalness: 0.5, side: THREE.DoubleSide }),
+    deck: std({ color: 0x4e545c, roughness: 0.75, metalness: 0.35 }), rail: std({ color: 0xc8ccd2, roughness: 0.4, metalness: 0.7 }), glow: std({ color: 0x0c2a33, emissive: 0x38d8ff, emissiveIntensity: 1.6 }), amber: std({ color: 0x332200, emissive: 0xffb020, emissiveIntensity: 1.4 }),
+    inner: std({ color: 0xb8bec6, roughness: 0.6, metalness: 0.3 }), dark: std({ color: 0x24282e, roughness: 0.7, metalness: 0.4 }), lamp: std({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2.4 }), win: std({ color: 0x0a1420, emissive: 0x9fd8ff, emissiveIntensity: 0.9, roughness: 0.2 }) };
+  // ---- deck: plaza, ring road, spokes (top surfaces carry the markings; slabs underneath give them thickness)
+  const pt = plateTex(); pt.repeat.set(ST.plaza / 16, ST.plaza / 16); const top = new THREE.Mesh(new THREE.CircleGeometry(ST.plaza, 96).rotateX(-Math.PI / 2), std({ map: pt, color: 0x8c9198, roughness: 0.7, metalness: 0.35 })); top.receiveShadow = true; G.add(top);
+  const road = new THREE.Mesh(annulus(ST.r0, ST.r1, 256, 64), std({ map: deckTex(), roughness: 0.78, metalness: 0.25 })); road.receiveShadow = true; G.add(road);
+  for (const a of ST.spokes) { const L = ST.r0 - ST.plaza + 10; const g = new THREE.PlaneGeometry(ST.sw * 2, L, 1, 1).rotateX(-Math.PI / 2); g.rotateY(Math.PI / 2 - a); g.translate(Math.cos(a) * (ST.plaza + ST.r0) / 2, 0.02, Math.sin(a) * (ST.plaza + ST.r0) / 2); const t = deckTex(); t.repeat.set(1, L / 64); const m = new THREE.Mesh(g, std({ map: t, roughness: 0.78, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = true; G.add(m); }
+  const slab = new THREE.CylinderGeometry(ST.plaza, ST.plaza, 2.4, 96); slab.translate(0, -1.25, 0); B.add(M.deck, slab);
+  B.add(M.deck, new THREE.LatheGeometry([new THREE.Vector2(ST.r0, -2.4), new THREE.Vector2(ST.r1, -2.4), new THREE.Vector2(ST.r1, -0.05), new THREE.Vector2(ST.r0, -0.05), new THREE.Vector2(ST.r0, -2.4)], 160));
+  for (const a of ST.spokes) { const g = new THREE.BoxGeometry(ST.r0 - ST.plaza + 8, 2.4, ST.sw * 2); g.translate((ST.plaza + ST.r0) / 2, -1.25, 0); g.rotateY(-a); B.add(M.deck, g); }
+  // ---- railings with gaps where the spokes join
+  const gapP = Math.asin(ST.sw / ST.plaza) + 0.01, gapR = Math.asin(ST.sw / ST.r0) + 0.01; const sp = [...ST.spokes].sort((a, b) => a - b);
+  for (let i = 0; i < sp.length; i++) { const a = sp[i], b = i + 1 < sp.length ? sp[i + 1] : sp[0] + Math.PI * 2; arcRail(B, M, map, ST.plaza, a + gapP, b - gapP, M.glow); arcRail(B, M, map, ST.r0, a + gapR, b - gapR, M.glow); }
+  arcRail(B, M, map, ST.r1, 0, Math.PI * 2, M.glow);
+  for (const a of ST.spokes) { const ca = Math.cos(a), sa = Math.sin(a); for (const s of [1, -1]) { const ox = -sa * ST.sw * s, oz = ca * ST.sw * s; const p0 = Math.sqrt(ST.plaza * ST.plaza - ST.sw * ST.sw), p1 = Math.sqrt(ST.r0 * ST.r0 - ST.sw * ST.sw); lineRail(B, M, map, ca * p0 + ox, sa * p0 + oz, ca * p1 + ox, sa * p1 + oz, M.glow); } }
+  // ---- the hangar (차고): open front facing the plaza, parking bays inside
+  const hx = 42, z0 = -116, z1 = -36, hh = 18;
+  B.box(M.hull, hx * 2 + 2, hh, 1.2, 0, hh / 2, z0); for (const s of [1, -1]) B.box(M.hull, 1.2, hh, z1 - z0, s * hx, hh / 2, (z0 + z1) / 2); B.box(M.hull, hx * 2 + 4, 1.4, z1 - z0 + 4, 0, hh + 0.7, (z0 + z1) / 2 - 1);
+  B.box(M.inner, hx * 2 - 1, hh - 0.6, 0.3, 0, hh / 2, z0 + 0.75); for (const s of [1, -1]) B.box(M.inner, 0.3, hh - 0.6, z1 - z0 - 1, s * (hx - 0.75), hh / 2, (z0 + z1) / 2); B.box(M.dark, hx * 2 - 1, 0.3, z1 - z0 - 1, 0, hh - 0.2, (z0 + z1) / 2);
+  B.box(M.hull, hx * 2 + 2, 4, 1.6, 0, hh - 2, z1); for (const s of [1, -1]) B.box(M.dark, 2.4, hh - 4, 2, s * (hx - 0.6), (hh - 4) / 2, z1);
+  for (let i = 0; i < 4; i++) B.box(M.lamp, 1.1, 0.25, z1 - z0 - 10, -27 + i * 18, hh - 0.45, (z0 + z1) / 2); // light strips on the ceiling
+  for (const s of [1, -1]) B.box(M.amber, 0.5, 0.5, 1.2, s * (hx - 0.4), hh - 6, z1 + 1.2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 - 1.5, z1 - z0 - 1.5).rotateX(-Math.PI / 2), std({ map: bayTex(), color: 0xa4a8ae, roughness: 0.55, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); floor.position.set(0, 0.03, (z0 + z1) / 2); floor.receiveShadow = true; G.add(floor);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(36, 9), std({ map: signTex('ALL DRIVE', '우주 정거장 차고'), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.25, emissiveMap: signTex('ALL DRIVE', '우주 정거장 차고') })); sign.position.set(0, hh + 6, z1 + 0.2); G.add(sign); B.box(M.truss, 0.6, 6, 0.6, -14, hh + 3, z1); B.box(M.truss, 0.6, 6, 0.6, 14, hh + 3, z1);
+  map.colliders.add({ t: 'b', x: 0, z: z0, hx: hx + 1, hz: 0.8, a: 0, kind: 'metal', e: 0.2, h: hh }); for (const s of [1, -1]) map.colliders.add({ t: 'b', x: s * hx, z: (z0 + z1) / 2, hx: 0.8, hz: (z1 - z0) / 2 + 0.5, a: 0, kind: 'metal', e: 0.2, h: hh });
+  const hl = []; for (let i = 0; i < 3; i++) { const L = new THREE.PointLight(0xeaf4ff, 260, 70, 1.6); L.position.set(-26 + i * 26, hh - 2, -76); G.add(L); hl.push(L); }
+  const slots = []; for (const x of [-36.75, -26.25, -15.75, 15.75, 26.25, 36.75]) slots.push({ x, z: z0 + 6.5, yaw: 0 }); for (let k = 0; k < 5; k++) for (const s of [1, -1]) slots.push({ x: s * (hx - 6.5), z: z0 + 19 + k * 10, yaw: s > 0 ? -Math.PI / 2 : Math.PI / 2 });
+  parked(map, slots, rng(404));
+  // ---- launch pad, crew modules, antenna, floodlights
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(22, 48).rotateX(-Math.PI / 2), std({ map: padTex(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); pad.position.set(0, 0.04, 72); pad.receiveShadow = true; G.add(pad);
+  for (const sx of [1, -1]) { const x = sx * 96, zc = -10, L = 46, R = 7; const g = new THREE.CylinderGeometry(R, R, L, 28); g.rotateX(Math.PI / 2); g.translate(x, R + 1.6, zc); B.add(M.hull, g);
+    for (const e of [-1, 1]) { const cap = new THREE.SphereGeometry(R, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2); cap.rotateX(e * Math.PI / 2); cap.translate(x, R + 1.6, zc + e * L / 2); B.add(M.hull, cap); }
+    for (const z of [zc - 15, zc, zc + 15]) B.box(M.dark, 2.2, 1.8, 4, x, 0.9, z); for (let i = 0; i < 6; i++) B.box(M.win, 0.3, 1.2, 2.6, x - sx * (R - 0.05), R + 2.6, zc - 15 + i * 6);
+    map.colliders.add({ t: 'b', x, z: zc, hx: R, hz: L / 2 + R, a: 0, kind: 'metal', e: 0.2, h: R * 2 + 2 }); }
+  { const x = -70, z = 62; B.cyl(M.truss, 1, 0.7, 14, x, 0, z, 12); const dish = new THREE.SphereGeometry(9, 32, 12, 0, Math.PI * 2, 0, 1.0); dish.rotateX(Math.PI); dish.rotateX(-0.7); dish.translate(x, 16, z); B.add(M.hull, dish); B.rod(M.truss, V(x, 14, z), V(x, 16, z + 5.5), 0.25); map.colliders.add({ t: 'c', x, z, r: 1.4, kind: 'pole', h: 14 }); map.nightObjs.push({ beacon: true, x, y: 23, z }); }
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.25, x = Math.cos(a) * (ST.plaza - 6), z = Math.sin(a) * (ST.plaza - 6); if (z < -30 && Math.abs(x) < 50) continue; B.cyl(M.truss, 0.35, 0.25, 12, x, 0, z, 8); B.box(M.lamp, 2.4, 1, 0.5, x, 12, z, -a + Math.PI / 2); map.colliders.add({ t: 'c', x, z, r: 0.5, kind: 'pole', h: 12 }); }
+  stationParts(B, M, 1);
+  B.flush(G, true);
+  // ---- height: the deck is solid, everything else is the void above the Earth
+  const onDeck = (x, z) => { const r = Math.hypot(x, z); if (r <= ST.plaza + 0.5 || (r >= ST.r0 - 0.5 && r <= ST.r1 + 0.5)) return true; for (const a of ST.spokes) { const al = x * Math.cos(a) + z * Math.sin(a), ac = -x * Math.sin(a) + z * Math.cos(a); if (al > ST.plaza - 5 && al < ST.r0 + 5 && Math.abs(ac) <= ST.sw + 0.3) return true; } return false; };
+  map.height = (x, z) => (onDeck(x, z) ? 0 : -900);
+  // ---- sky: stars, the Milky Way, the Sun, the Moon; the Earth below (shrunk into camera range like the planets in space)
+  const sky = new THREE.Group(); G.add(sky);
+  const band = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.MeshBasicMaterial({ map: milkyTex(), side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false })); band.rotation.set(0.6, 0.3, 0.9); band.renderOrder = -100; sky.add(band);
+  const st = starfield(5000, 950, 77); st.renderOrder = -99; sky.add(st);
+  const sunS = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,250,1)', 'rgba(255,240,220,.15)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); sunS.scale.setScalar(80); sunS.position.copy(map.sunDir).multiplyScalar(900); sunS.renderOrder = -95; sky.add(sunS);
+  const mo = new THREE.Mesh(new THREE.SphereGeometry(12, 32, 24), std({ map: moonTex(false), roughness: 1, depthWrite: false, fog: false })); mo.position.set(-0.5, 0.35, -0.79).normalize().multiplyScalar(820); mo.renderOrder = -94; sky.add(mo);
+  const RE2 = 64000, ALT = 4200; const earth = { c: V(0, -RE2 - ALT, 0), r: RE2 }; const eg = new THREE.Group(); G.add(eg);
+  const em = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), std({ map: earthTex(), roughness: 0.9, metalness: 0, depthWrite: false, fog: false })); em.renderOrder = -90; eg.add(em);
+  const ec = new THREE.Mesh(new THREE.SphereGeometry(1.004, 128, 64), std({ map: cloudTex(), transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, roughness: 1, fog: false })); ec.renderOrder = -89; eg.add(ec);
+  const ea = new THREE.Mesh(new THREE.SphereGeometry(1.02, 96, 48), atmoMat(0x5aa8ff, 1.8)); ea.renderOrder = -88; ea.material.uniforms.sd.value.copy(map.sunDir); eg.add(ea);
+  const tilt = new THREE.Euler(1.2, 0, 0.35); em.rotation.copy(tilt); ec.rotation.copy(tilt);
+  const tmp = V();
+  map.onCam = (cam) => { sky.position.copy(cam.position); sky.scale.setScalar((cam.far * 0.9) / 1000); const d = cam.position.distanceTo(earth.c), s = Math.min(1, cam.far * 0.62 / d); tmp.copy(earth.c).sub(cam.position).multiplyScalar(s).add(cam.position); eg.position.copy(tmp); eg.scale.setScalar(earth.r * s); };
+  map.update = (dt, t) => { em.rotation.y = tilt.y + t * 0.0016; ec.rotation.y = tilt.y + t * 0.0024; const f = 0.85 + 0.15 * Math.sin(t * 2.2); M.glow.emissiveIntensity = 1.3 + 0.4 * f; };
+  map.light = (L) => { L.sunDir.copy(map.sunDir); L.sun.color.set(0xfff6ea); L.sun.intensity = 2.7; L.hemi.color.set(0x4a5870); L.hemi.groundColor.set(0x2a4a78); L.hemi.intensity = 0.4; L.exposure = 1.0; };
+  map.spawn = { x: 0, z: -84, yaw: 0 }; map.rocketSpawn = () => ({ x: 0, z: 72, yaw: 0 });
+  return map;
 }
 export { ROCKETS, buildRocket };

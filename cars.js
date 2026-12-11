@@ -890,6 +890,10 @@ function makeWheel(spec, rimMat, calMat, lod) {
 // ------------------------------------------------------------------ interior
 export function canvasScreen(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { c, ctx: c.getContext('2d'), tex: t }; }
 
+const SOFT = new Map(); function softBox(w, h, d, r, puff = 0) { // a padded box: rounded edges and a slightly domed face (seat cushions, backrests, headrests)
+  const key = [w, h, d, r, puff].map(v => v.toFixed(3)).join('|'); let g = SOFT.get(key); if (g) return g; g = new THREE.BoxGeometry(w, h, d, 6, 6, 6); const p = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3(); const hx = w / 2 - r, hy = h / 2 - r, hz = d / 2 - r;
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); c.set(clamp(v.x, -hx, hx), clamp(v.y, -hy, hy), clamp(v.z, -hz, hz)); const n = v.clone().sub(c); if (n.lengthSq() > 1e-12) v.copy(c).addScaledVector(n.normalize(), r); if (puff) { const fx = 1 - (v.x / (w / 2)) ** 2, fy = 1 - (v.y / (h / 2)) ** 2; if (v.z > 0) v.z += puff * Math.max(0, fx) * Math.max(0, fy); } p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals(); SOFT.set(key, g); return g; }
 function buildInterior(spec, k) {
   const { zOf, shoulder, cabH, C, S } = k; const I = spec.inter; const L2 = S.L / 2; const M = shared(); const g = new THREE.Group();
   const tm = (C.r1 + C.f1) / 2; const shm = shoulder(tm, C.base); const xi = shm.x - 0.07; const belt = shm.y;
@@ -903,7 +907,7 @@ function buildInterior(spec, k) {
   const accent = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: I.accent, emissiveIntensity: 0.5 });
   const floorY = S.clear + 0.1;
   // eye
-  let eyeY = roofY - 0.16; let eyeZ = zTop - 0.56; const drvX = xi * 0.5;
+  let eyeY = roofY - 0.17; let eyeZ = zTop - 0.44; /* sit a little forward: more windscreen, less headliner */ const drvX = xi * 0.5;
   let seatY = Math.max(floorY + 0.12, eyeY - 0.8); eyeY = Math.min(eyeY, seatY + 0.82);
   const seatZ = eyeZ - 0.12;
   // floor
@@ -950,17 +954,17 @@ function buildInterior(spec, k) {
   // seats
   const seat = (x, z, sporty) => {
     const s = new THREE.Group(); s.position.set(x, seatY, z);
-    const cush = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.5, 2, 1, 2), leather); cush.position.y = -0.04; s.add(cush);
+    const cush = new THREE.Mesh(softBox(0.48, 0.12, 0.5, 0.045), leather); cush.position.y = -0.04; s.add(cush); const ci = new THREE.Mesh(softBox(0.3, 0.05, 0.42, 0.02), leather); ci.position.set(0, 0.025, 0.02); s.add(ci); // padded centre insert
     const back = new THREE.Group(); back.position.set(0, 0, -0.23); back.rotation.x = -0.32; s.add(back);
-    const bb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.66, 0.12), leather); bb.position.y = 0.33; back.add(bb);
-    if (sporty) for (const k of [1, -1]) { const bol = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.16), leather); bol.position.set(k * 0.24, 0.28, 0.03); bol.rotation.y = k * 0.3; back.add(bol); const cb = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.46), leather); cb.position.set(k * 0.24, 0.02, 0.23); s.add(cb); }
-    const hr = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.1), leather); hr.position.y = 0.76; back.add(hr);
+    const bb = new THREE.Mesh(softBox(0.48, 0.66, 0.12, 0.05, 0.025), leather); bb.position.y = 0.33; back.add(bb); const bi = new THREE.Mesh(softBox(0.3, 0.48, 0.05, 0.022, 0.012), leather); bi.position.set(0, 0.32, 0.055); back.add(bi);
+    if (sporty) for (const k of [1, -1]) { const bol = new THREE.Mesh(softBox(0.08, 0.5, 0.16, 0.035), leather); bol.position.set(k * 0.24, 0.28, 0.03); bol.rotation.y = k * 0.3; back.add(bol); const cb = new THREE.Mesh(softBox(0.08, 0.1, 0.46, 0.035), leather); cb.position.set(k * 0.24, 0.02, 0.23); s.add(cb); }
+    const hr = new THREE.Mesh(softBox(0.26, 0.17, 0.1, 0.045, 0.012), leather); hr.position.y = 0.78; back.add(hr); for (const px of [-0.07, 0.07]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.1, 8), M.chrome); post.position.set(px, 0.67, -0.005); back.add(post); } // headrest on two chrome posts
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.38, Math.max(0.02, seatY - floorY - 0.1), 0.42), M.dash); base.position.y = -(seatY - floorY) / 2 - 0.05; s.add(base);
     g.add(s);
   };
   const sporty = I.seats === 2 || spec.id === 'hatch';
   seat(drvX, seatZ, sporty); seat(-drvX, seatZ, sporty);
-  if (I.seats > 2) { const rz = seatZ - 0.9; const rb = new THREE.Mesh(new THREE.BoxGeometry(xi * 1.8, 0.14, 0.5), leather); rb.position.set(0, seatY - 0.02, rz); g.add(rb); const rbb = new THREE.Mesh(new THREE.BoxGeometry(xi * 1.8, 0.6, 0.14), leather); rbb.position.set(0, seatY + 0.3, rz - 0.26); rbb.rotation.x = -0.25; g.add(rbb); }
+  if (I.seats > 2) { const rz = seatZ - 0.9; const rb = new THREE.Mesh(softBox(xi * 1.8, 0.14, 0.5, 0.05), leather); rb.position.set(0, seatY - 0.02, rz); g.add(rb); const rbb = new THREE.Mesh(softBox(xi * 1.8, 0.6, 0.14, 0.05, 0.02), leather); rbb.position.set(0, seatY + 0.3, rz - 0.26); rbb.rotation.x = -0.25; g.add(rbb); }
   else { const tw = (seatZ - 0.5 + L2) / (2 * L2); const wh = shoulder(tw, C.base).y + cabH(tw) - floorY - 0.06; const wall = new THREE.Mesh(new THREE.PlaneGeometry(xi * 2, wh), M.dash); wall.position.set(0, floorY + wh / 2, seatZ - 0.5); g.add(wall); }
   // door cards
   for (const s of [1, -1]) {

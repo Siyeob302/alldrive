@@ -83,9 +83,11 @@ function truckCab(body, paint, o) {
   const cab = loft([[z0, hw - 0.03, 1.2, top - 0.08, 3.2], [z0 + 0.15, hw, 1.1, top, 3.2], [z1 - 0.48, hw, 1.1, top - 0.02, 3.2], [z1 - 0.08, hw - 0.03, 1.1, top - 0.3, 3.2], [z1, hw - 0.07, 1.15, flat ? top - 0.4 : top - 0.9, 3.2]]);
   // shell with real side-window openings (glass patches), dark lining inside
   // a: 0 bottom, 0.25 left side, 0.5 roof, 0.75 right side; t: 0 rear .. 1 front (the loft pinches shut at both ends)
-  const SH = [[0, 1, 0, 0.26], [0, 1, 0.74, 1], [0, 0.97, 0.355, 0.645], [0, 0.3, 0.26, 0.355], [0, 0.3, 0.645, 0.74], [0.95, 0.97, 0.26, 0.355], [0.95, 0.97, 0.645, 0.74]]; let cm = null;
+  const tW = clamp((z1 - (flat ? 0.14 : 0.46) - z0) / (z1 - z0), 0.5, 0.95); // where the roof ends and the windscreen begins
+  const SH = [[0, 1, 0, 0.26], [0, 1, 0.74, 1], [0, tW, 0.355, 0.645], [tW, 0.97, 0.355, 0.372], [tW, 0.97, 0.628, 0.645], [0, 0.3, 0.26, 0.355], [0, 0.3, 0.645, 0.74], [0.95, 0.97, 0.26, 0.355], [0.95, 0.97, 0.645, 0.74]]; let cm = null;
   for (const [t0, t1, a0, a1] of SH) { const m = new THREE.Mesh(cab.patch(t0, t1, a0, a1, Math.max(4, Math.round((t1 - t0) * 30)), Math.max(3, Math.round((a1 - a0) * 40))), paint); m.castShadow = true; body.add(m); deform.push(m); if (!cm) cm = m; }
   for (const [a0, a1] of [[0.26, 0.355], [0.645, 0.74]]) body.add(new THREE.Mesh(cab.patch(0.3, 0.95, a0, a1, 12, 6), glass));
+  body.add(new THREE.Mesh(cab.patch(tW, 0.97, 0.372, 0.628, 8, 12), glass)); // the windscreen follows the cab's front (no opaque roof in front of the driver)
   const lining = std({ color: 0x3a3d42, roughness: 0.85, side: THREE.BackSide }); for (const [t0, t1, a0, a1] of SH) { const lm = new THREE.Mesh(cab.patch(t0, t1, a0, a1, 10, 10), lining); lm.scale.set(0.99, 0.997, 0.997); body.add(lm); }
   const ws = new THREE.Mesh(new THREE.PlaneGeometry(hw * 1.76, flat ? 1.15 : 0.85), glass); ws.position.set(0, top - (flat ? 0.95 : 0.5), z1 - (flat ? 0.02 : 0.1)); ws.rotation.x = flat ? -0.06 : -0.32; body.add(ws);
   const front = flat ? z1 + 0.02 : zH + 0.02; const gy = flat ? 1.5 : 1.62;

@@ -110,6 +110,11 @@ function bentLimb(colFn, mat, seg = 12, n1 = 7, n2 = 7) {
   };
   return m;
 }
+let HAIRT = null; function hairTex() { if (HAIRT) return HAIRT; const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#7a7a7a'; x.fillRect(0, 0, 256, 256); let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1400; i++) { const v = 60 + r() * 150 | 0; x.strokeStyle = `rgba(${v},${v},${v},${0.25 + r() * 0.4})`; x.lineWidth = 0.6 + r() * 1.4; const px = r() * 256; x.beginPath(); x.moveTo(px, 0); x.bezierCurveTo(px + (r() - 0.5) * 16, 90, px + (r() - 0.5) * 16, 170, px + (r() - 0.5) * 10, 256); x.stroke(); } // strands from crown to tips
+  HAIRT = new THREE.CanvasTexture(c); HAIRT.colorSpace = THREE.SRGBColorSpace; HAIRT.wrapS = HAIRT.wrapT = THREE.RepeatWrapping; HAIRT.repeat.set(3, 1); return HAIRT; }
+const FING = new Map(); function fingerGeo(r, L) { const k = r.toFixed(4) + '|' + L.toFixed(4); let g = FING.get(k); if (!g) { g = new THREE.CapsuleGeometry(r, Math.max(0.001, L - r * 1.2), 3, 7); FING.set(k, g); } return g; }
+const EYE = {}; function eyeParts() { if (!EYE.w) { EYE.w = new THREE.MeshStandardMaterial({ color: 0xf2eee8, roughness: 0.25 }); EYE.i = new THREE.MeshStandardMaterial({ color: 0x3a2414, roughness: 0.15 }); EYE.p = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.05, metalness: 0.2 }); EYE.hl = new THREE.MeshBasicMaterial({ color: 0xffffff }); EYE.lip = new THREE.MeshStandardMaterial({ color: 0xb06a60, roughness: 0.45 }); EYE.lip2 = new THREE.MeshStandardMaterial({ color: 0x9a5550, roughness: 0.5 }); } return EYE; }
 export function buildRider(o) {
   const g = new THREE.Group(); const kind = o.kind || 'moto'; const cyc = kind === 'cyclist', drv = kind === 'driver', street = kind === 'street', casual = drv || street;
   const hard = cyc && new THREE.Color(o.helmet ?? 0).getHex() === 0xf2c200; // construction operators get a hard hat
@@ -139,7 +144,12 @@ export function buildRider(o) {
     const sh = new THREE.Group(); const del = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.06 : street ? 0.064 : cyc ? 0.057 : 0.078, 16, 12), jointM); del.scale.set(1, 0.95, 0.95); del.castShadow = true; sh.add(del); if (!cyc && !casual) { const pad = new THREE.Mesh(new THREE.SphereGeometry(0.083, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), armor); pad.position.y = 0.006; sh.add(pad); } g.add(sh); P['s' + k] = sh; // shoulder with armour pad
     const el = new THREE.Mesh(new THREE.SphereGeometry(drv ? 0.05 : street ? 0.05 : cyc ? 0.044 : 0.058, 16, 12), drv ? skinM : jointM); g.add(el); P['e' + k] = el;
     const kn = new THREE.Mesh(new THREE.SphereGeometry(street ? 0.064 : cyc ? 0.056 : 0.07, 16, 12), casual ? P.pantsM || (P.pantsM = new THREE.MeshStandardMaterial({ color: C2, roughness: 0.7, metalness: 0.04 })) : cyc ? jointM : armor); kn.scale.set(street || cyc ? 1 : 0.95, 1, street || cyc ? 1 : 0.85); kn.castShadow = true; g.add(kn); P['k' + k] = kn; // knee slider
-    const hand = new THREE.Group(); const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), gloveM); palm.scale.set(0.95, 1.2, 0.78); palm.position.y = 0.02; hand.add(palm); const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.04, 4, 8), gloveM); thumb.position.set(k === 'L' ? -0.035 : 0.035, 0.0, 0.025); thumb.rotation.z = k === 'L' ? 0.5 : -0.5; hand.add(thumb); g.add(hand); P['h' + k] = hand;
+    const hand = new THREE.Group(); const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), gloveM); palm.scale.set(0.95, 1.2, 0.78); palm.position.y = 0.02; hand.add(palm); const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.04, 4, 8), gloveM); thumb.position.set(k === 'L' ? -0.035 : 0.035, 0.0, 0.025); thumb.rotation.z = k === 'L' ? 0.5 : -0.5; hand.add(thumb);
+    { const curl = street ? 0.55 : 1, sx = k === 'L' ? 1 : -1; /* index finger on the thumb side */ palm.scale.set(0.98, 1.08, 0.66); // four jointed fingers, curled round the grip (relaxed when walking)
+      for (let f = 0; f < 4; f++) { const L1 = [0.026, 0.03, 0.028, 0.022][f], L2 = L1 * 0.78, rr = [0.0098, 0.0102, 0.0098, 0.0086][f]; const fg = new THREE.Group(); fg.position.set(sx * (-0.026 + f * 0.0175), 0.072 - Math.abs(f - 1.4) * 0.004, 0.004); fg.rotation.set(0.45 * curl, 0, sx * (f - 1.5) * 0.05); hand.add(fg);
+        const s1 = new THREE.Mesh(fingerGeo(rr, L1), gloveM); s1.position.y = L1 / 2; fg.add(s1); const j = new THREE.Group(); j.position.y = L1; j.rotation.x = 1.05 * curl; fg.add(j); const s2 = new THREE.Mesh(fingerGeo(rr * 0.92, L2), gloveM); s2.position.y = L2 / 2; j.add(s2);
+        const j2 = new THREE.Group(); j2.position.y = L2; j2.rotation.x = 0.7 * curl; j.add(j2); const s3 = new THREE.Mesh(fingerGeo(rr * 0.84, L2 * 0.7), gloveM); s3.position.y = L2 * 0.35; j2.add(s3); } }
+    g.add(hand); P['h' + k] = hand;
     const foot = new THREE.Group(); const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.15, 6, 12), bootM); boot.rotation.x = Math.PI / 2; boot.scale.set(1, 1, 0.82); boot.position.set(0, 0.0, 0.06); foot.add(boot); const sole = new THREE.Mesh(street ? new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1.05, 0.42, 1.02) : new THREE.BoxGeometry(0.095, 0.022, 0.25), soleM); sole.position.set(0, street ? -0.036 : -0.04, 0.06); foot.add(sole); if (street) { boot.scale.set(1.08, 1.05, 0.9); const lace = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.09), soleM); lace.position.set(0, 0.04, 0.1); lace.rotation.x = 0.35; foot.add(lace); } const toe = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.05), armor); toe.position.set(0, 0.01, 0.16); if (!cyc && !casual) foot.add(toe); foot.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.add(foot); P['f' + k] = foot;
   }
   const smooth = street || cyc;
@@ -153,18 +163,24 @@ export function buildRider(o) {
   // head: neck + helmet (full-face for riders, vented shell + face for cyclists and operators)
   const head = new THREE.Group(); const neck = new THREE.Mesh(new THREE.CylinderGeometry(casual ? 0.045 : 0.05, 0.058, 0.12, 12), cyc || casual ? skinM : new THREE.MeshStandardMaterial({ color: C2, roughness: 0.5 })); neck.position.y = -0.13; head.add(neck);
   if (casual || cyc) { // bare head: face, hair, ears, eyes, brows, nose, mouth
-    const hairM = new THREE.MeshStandardMaterial({ color: o.hair ?? 0x17120e, roughness: 0.78 }), dk = new THREE.MeshStandardMaterial({ color: 0x120d0a, roughness: 0.25 });
+    const hairM = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.hair ?? 0x17120e).multiplyScalar(1.6), map: hairTex(), roughness: 0.5, metalness: 0.05 }), dk = new THREE.MeshStandardMaterial({ color: 0x120d0a, roughness: 0.25 });
     const sg = new THREE.SphereGeometry(0.1, 30, 24); { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 0.1; if (y < 0) { const k = 1 - 0.3 * Math.pow(-y, 1.6); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * (1 - 0.1 * -y)); } if (p.getZ(i) < 0) p.setZ(i, p.getZ(i) * 0.94); } sg.computeVertexNormals(); }
     const skull = new THREE.Mesh(sg, skinM); skull.scale.set(0.88, 1.12, 1); skull.position.set(0, -0.022, 0.008); head.add(skull);
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.104, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), hairM); hair.scale.set(0.93, 1.05, 1.04); hair.position.set(0, -0.006, -0.008); hair.rotation.x = -0.55; head.add(hair);
-    const quiff = new THREE.Mesh(new THREE.SphereGeometry(0.06, 18, 10), hairM); quiff.scale.set(1.45, 0.55, 1.15); quiff.position.set(0.012, 0.072, 0.04); quiff.rotation.set(0.35, 0, 0.12); head.add(quiff);
+    const quiff = new THREE.Mesh(new THREE.SphereGeometry(0.06, 18, 10), hairM); quiff.scale.set(1.25, 0.38, 1.02); quiff.position.set(0.014, 0.07, 0.03); quiff.rotation.set(0.3, 0, 0.18); head.add(quiff);
     for (const s of [1, -1]) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skinM); ear.scale.set(0.45, 1, 0.75); ear.position.set(s * 0.089, -0.03, -0.004); head.add(ear);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 10, 8), dk); eye.position.set(s * 0.032, -0.012, 0.097); head.add(eye);
+      const E = eyeParts(); const eye = new THREE.Group(); eye.position.set(s * 0.032, -0.012, 0.096); head.add(eye); void dk; // white, brown iris, pupil, a catch light and an upper lid
+      const wht = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 14, 10), E.w); wht.scale.set(1.25, 0.82, 0.7); eye.add(wht);
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 12, 8), E.i); iris.scale.set(1, 1, 0.45); iris.position.z = 0.0072; eye.add(iris); const pup = new THREE.Mesh(new THREE.SphereGeometry(0.0031, 8, 6), E.p); pup.scale.z = 0.4; pup.position.z = 0.0092; eye.add(pup);
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(0.0014, 6, 4), E.hl); hl.position.set(0.0022, 0.0024, 0.0102); eye.add(hl);
+      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.3), skinM); lid.scale.set(1.28, 0.9, 0.78); lid.rotation.x = 0.15; lid.position.y = 0.0008; eye.add(lid);
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.01), hairM); brow.position.set(s * 0.034, 0.008, 0.1); brow.rotation.z = s * -0.12; head.add(brow);
     }
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), skinM); nose.scale.set(0.8, 1.35, 1.1); nose.rotation.x = -0.35; nose.position.set(0, -0.034, 0.106); head.add(nose);
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.005, 0.006), new THREE.MeshStandardMaterial({ color: 0xa8665a, roughness: 0.6 })); mouth.position.set(0, -0.074, 0.093); head.add(mouth);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), skinM); nose.scale.set(0.72, 1.25, 0.85); nose.rotation.x = -0.3; nose.position.set(0, -0.036, 0.103); head.add(nose);
+    { const E = eyeParts(); const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.0026, 0.02, 3, 8), E.lip2); up.rotation.z = Math.PI / 2; up.scale.set(1, 1, 0.6); up.position.set(0, -0.0712, 0.0915); head.add(up); // lips: a darker upper, a fuller lower
+      const lo = new THREE.Mesh(new THREE.CapsuleGeometry(0.0032, 0.016, 3, 8), E.lip); lo.rotation.z = Math.PI / 2; lo.scale.set(1, 1, 0.6); lo.position.set(0, -0.0765, 0.0905); head.add(lo);
+    }
   } else if (!cyc) {
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.152, 28, 20), helmetM); shell.scale.set(0.98, 1.02, 1.14); shell.castShadow = true; head.add(shell);
     const chin = new THREE.Mesh(new THREE.SphereGeometry(0.13, 22, 12, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.55, Math.PI * 0.3), helmetM); chin.scale.set(1.02, 1, 1.22); chin.position.set(0, -0.015, 0.01); head.add(chin);
