@@ -143,7 +143,7 @@ export const TEX = {
     return memo('road_' + kind, () => {
       const W = 1024, H = 2048; const c = cv(W, H); const ctx = c.getContext('2d');
       const a = TEX.asphalt().map.image; for (let y = 0; y < H; y += 512) for (let x = 0; x < W; x += 512) ctx.drawImage(a, x, y);
-      const cfg = { city: { w: 16 }, track: { w: 14 }, highway: { w: 12 }, mountain: { w: 10 }, snow: { w: 10 }, runway: { w: 45 }, taxi: { w: 23 } }[kind];
+      const cfg = { city: { w: 22 }, track: { w: 18 }, highway: { w: 18 }, mountain: { w: 15 }, snow: { w: 15 }, runway: { w: 45 }, taxi: { w: 23 } }[kind];
       const ppm = W / cfg.w; const r = rng(99);
       const line = (xm, wm, col, dash, gap, off = 0) => {
         ctx.fillStyle = col; const x = W / 2 + xm * ppm - (wm * ppm) / 2;
@@ -154,20 +154,34 @@ export const TEX = {
       const Y = '#e8b10e', Wt = '#eeeeea';
       if (kind === 'city') {
         // darker lane wear tracks
-        ctx.globalAlpha = 0.12; ctx.fillStyle = '#000'; for (const lx of [-5.25, -1.75, 1.75, 5.25]) { ctx.fillRect(W / 2 + (lx - 1) * ppm, 0, 0.55 * ppm, H); ctx.fillRect(W / 2 + (lx + 0.45) * ppm, 0, 0.55 * ppm, H); }
+        ctx.globalAlpha = 0.12; ctx.fillStyle = '#000'; for (const lx of [-8.9, -5.35, -1.8, 1.8, 5.35, 8.9]) { ctx.fillRect(W / 2 + (lx - 1) * ppm, 0, 0.55 * ppm, H); ctx.fillRect(W / 2 + (lx + 0.45) * ppm, 0, 0.55 * ppm, H); }
         ctx.globalAlpha = 0.92;
-        line(-7.2, 0.15, Wt); line(7.2, 0.15, Wt); line(-0.14, 0.13, Y); line(0.14, 0.13, Y);
-        line(-3.5, 0.13, Wt, 6, 6); line(3.5, 0.13, Wt, 6, 6);
+        line(-10.6, 0.15, Wt); line(10.6, 0.15, Wt); line(-0.14, 0.13, Y); line(0.14, 0.13, Y);
+        line(-3.6, 0.13, Wt, 6, 6); line(3.6, 0.13, Wt, 6, 6); line(-7.1, 0.13, Wt, 6, 6); line(7.1, 0.13, Wt, 6, 6);
       } else if (kind === 'track') {
-        ctx.globalAlpha = 0.18; ctx.fillStyle = '#000'; ctx.fillRect(W / 2 - 3 * ppm, 0, 6 * ppm, H); ctx.globalAlpha = 0.95;
-        line(-6.55, 0.3, Wt); line(6.55, 0.3, Wt);
+        ctx.globalAlpha = 0.18; ctx.fillStyle = '#000'; ctx.fillRect(W / 2 - 3.5 * ppm, 0, 7 * ppm, H); ctx.globalAlpha = 0.95;
+        line(-(cfg.w / 2 - 0.45), 0.3, Wt); line(cfg.w / 2 - 0.45, 0.3, Wt);
       } else if (kind === 'runway') {
         line(-21.5, 0.9, Wt); line(21.5, 0.9, Wt); line(0, 0.9, Wt, 30, 20);
       } else if (kind === 'taxi') {
         line(0, 0.3, Y); line(-10.5, 0.25, Y); line(10.5, 0.25, Y); line(-10.9, 0.25, Y); line(10.9, 0.25, Y);
       } else {
         line(-cfg.w / 2 + 0.45, 0.15, Wt); line(cfg.w / 2 - 0.45, 0.15, Wt); line(-0.12, 0.12, Y); line(0.12, 0.12, Y);
-        if (kind === 'highway') { }
+        /* two lanes each way */ const lq = cfg.w / 4 - 0.05; line(-lq, 0.13, Wt, 5, 7); line(lq, 0.13, Wt, 5, 7);
+      }
+      // lived-in asphalt: wheel paths, dirty edges, repair patches, sealed cracks
+      if (kind !== 'track' && kind !== 'runway' && kind !== 'taxi') {
+        const hw = cfg.w / 2, X = (m) => W / 2 + m * ppm; const L = H / ppm;
+        if (kind !== 'city') { ctx.globalAlpha = 0.1; ctx.fillStyle = '#000'; for (const lc of [-cfg.w * 3 / 8, -cfg.w / 8, cfg.w / 8, cfg.w * 3 / 8]) for (const w2 of [-0.85, 0.85]) ctx.fillRect(X(lc + w2 - 0.3), 0, 0.6 * ppm, H); }
+        ctx.globalAlpha = 1; for (const sd of [-1, 1]) { const g = ctx.createLinearGradient(X(sd * hw), 0, X(sd * (hw - 1.1)), 0); g.addColorStop(0, 'rgba(34,30,24,0.42)'); g.addColorStop(1, 'rgba(34,30,24,0)'); ctx.fillStyle = g; ctx.fillRect(Math.min(X(sd * hw), X(sd * (hw - 1.1))), 0, 1.1 * ppm, H); }
+        for (let k = 0; k < 3; k++) { const pw = (1.4 + r() * 2.2) * ppm, ph = (1.6 + r() * 4) * ppm; const px = X((r() - 0.5) * (cfg.w - 3)) - pw / 2, py = (0.08 + r() * 0.8) * H; const dark = r() < 0.65;
+          ctx.fillStyle = dark ? 'rgba(18,18,20,0.15)' : 'rgba(150,148,142,0.08)'; ctx.fillRect(px, py, pw, ph); ctx.strokeStyle = 'rgba(8,8,8,0.3)'; ctx.lineWidth = 1.6; ctx.strokeRect(px, py, pw, ph); }
+        const crack = (x0, y0, ang, len, wdt) => { ctx.beginPath(); ctx.moveTo(x0, y0); let x = x0, y = y0, a = ang; for (let t = 0; t < len; t += 5) { a += (r() - 0.5) * 0.7; x += Math.sin(a) * 5; y += Math.cos(a) * 5; ctx.lineTo(x, y); } ctx.lineWidth = wdt; ctx.stroke(); return [x, y, a]; };
+        ctx.strokeStyle = 'rgba(10,10,10,0.55)'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        for (let k = 0; k < 16; k++) { const y0 = 60 + r() * (H - 380); const x0 = X((r() - 0.5) * (cfg.w - 1.5)); const e = crack(x0, y0, (r() - 0.5) * 0.5, 60 + r() * 240, 1.2 + r() * 1.4); if (r() < 0.5) crack(e[0], e[1], e[2] + (r() < 0.5 ? 1 : -1) * (0.6 + r() * 0.6), 20 + r() * 60, 1); }
+        for (let k = 0; k < 3; k++) { const y0 = 80 + r() * (H - 160); crack(X(-hw + 0.3 + r() * hw * 0.6), y0, Math.PI / 2 + (r() - 0.5) * 0.3, (0.3 + r() * 0.5) * cfg.w * ppm, 1.6); }
+        ctx.strokeStyle = 'rgba(4,4,6,0.42)'; for (let k = 0; k < 3; k++) { const y0 = 60 + r() * (H - 300); crack(X((r() - 0.5) * (cfg.w - 2)), y0, (r() - 0.5) * 2.4, 40 + r() * 140, 3.2); }
+        void L;
       }
       // wear: speckle the paint
       ctx.globalAlpha = 1; const img = ctx.getImageData(0, 0, W, H); const d = img.data; const n = tnoise(256, 16, 101, 3, 0.5);

@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>ALL DRIVE</title>
+<title>ALL DRIVE (올 드라이브)</title>
+<meta name="description" content="설치 없이 바로 하는 3D 운전 게임! 자동차·비행기·배·탱크·로켓 61가지를 타고 도시·바다·우주까지 22개 맵을 달려요. 친구랑 같이 놀 수도 있어요.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ALL DRIVE (올 드라이브)">
+<meta property="og:description" content="설치 없이 바로 하는 3D 운전 게임! 자동차·비행기·배·탱크·로켓 61가지를 타고 도시·바다·우주까지 22개 맵을 달려요. 친구랑 같이 놀 수도 있어요.">
+<meta property="og:image" content="https://siyeob302.github.io/alldrive/icon-512.png">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#07080a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -69,7 +75,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .gpanel h1{word-break:keep-all;font-family:'Black Han Sans',sans-serif;font-weight:400;font-size:clamp(24px,3.4vw,36px);line-height:1.05;margin:8px 0 4px;text-wrap:balance}
 .gpanel p{margin:0 0 10px;color:var(--mute);font-size:13px}
 /* simple info: type, name and top speed only - a small card, not a tall empty panel */
-.gpanel{bottom:auto!important;max-height:calc(100% - 150px)}#gDesc{display:block!important;margin:6px 0 2px;color:#fff;font-size:clamp(15px,2.2vw,18px);font-weight:800}#gDesc::before{content:'🏁 ';}
+.gpanel{bottom:auto!important;max-height:calc(100% - 150px)}#gDesc{display:block!important;margin:6px 0 2px;color:#fff;font-size:clamp(15px,2.2vw,18px);font-weight:800}
 #todSeg button{min-width:42px}
 .specs{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 10px;font-size:13px}
 .specs dt{color:var(--mute)}.specs dd{margin:0;text-align:right;font-weight:700}
@@ -298,7 +304,8 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #rList li i{width:8px;height:8px;border-radius:50%;flex:none}
 #rList li b{width:14px;text-align:right;color:var(--mute)}
 #rList li.me{color:#ffb3a3}
-#rList li.fin::after{content:'🏁';margin-left:2px}
+.ic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-0.2em;flex:none}#rList li .ic{width:14px;height:14px}#rList li.it .ic{color:#7fb6ff}
+#rList li.fin::after{content:'';width:12px;height:12px;margin-left:4px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 1v10' stroke='%23ddd' stroke-width='1.2'/%3E%3Cpath d='M2 1h9v6H2z' fill='%23fff'/%3E%3Cpath d='M2 1h3v2H2zM8 1h3v2H8zM5 3h3v2H5zM2 5h3v2H2zM8 5h3v2H8z' fill='%23111'/%3E%3C/svg%3E") center/contain no-repeat}
 #rMap{position:absolute;right:calc(12px + var(--safeR));top:calc(62px + var(--safeT));width:clamp(96px,14vw,140px);height:auto;aspect-ratio:1;border-radius:16px;pointer-events:none}
 #cdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 #cdown b{font-family:'Black Han Sans';font-weight:400;font-size:clamp(90px,22vw,200px);color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 30px rgba(255,90,60,.6);animation:cd .9s ease-out both}
@@ -370,7 +377,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #dmg{width:34px;height:50px;padding:3px;border-radius:10px}
 #dmg svg{width:100%;height:100%}
 #hud .tc{position:absolute;top:calc(4px + var(--safeT));left:50%;transform:translateX(-50%);text-align:center}
-#speedo{width:clamp(84px,11vw,140px);height:auto;aspect-ratio:300/170;display:block;border-radius:0 0 22px 22px;background:radial-gradient(ellipse at 50% 100%,rgba(10,12,16,.55),rgba(10,12,16,.25));border:1px solid var(--line);border-top:0;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#speedo{width:clamp(68px,8.6vw,112px);height:auto;aspect-ratio:300/170;display:block;border-radius:0 0 22px 22px;background:radial-gradient(ellipse at 50% 100%,rgba(10,12,16,.55),rgba(10,12,16,.25));border:1px solid var(--line);border-top:0;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 #lap{margin-top:3px;display:inline-flex;gap:6px;padding:2px 8px;border-radius:8px;font-size:11px}
 #lap span{color:var(--mute);font-family:'Noto Sans KR';font-weight:500;font-size:11px;margin-right:4px}
 #steerZone{position:absolute;left:calc(14px + var(--safeL));bottom:calc(12px + var(--safeB));width:clamp(104px,28vh,140px);aspect-ratio:1;pointer-events:auto;touch-action:none}
@@ -396,15 +403,15 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #minis button{width:42px;height:38px;border-radius:12px;background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:grid;place-items:center;font-weight:900;touch-action:none}
 #minis button.on{background:rgba(255,176,32,.35)}
 #minis svg{width:22px;height:22px}
+#fxBtn.cool{opacity:.45}
 #minis .blk svg path{fill:none;stroke:#3ddc84;stroke-width:2;stroke-linejoin:round}
 #minis .blk.on{border-color:rgba(61,220,132,.75);background:rgba(61,220,132,.14)}
 #minis .blk.lit{background:rgba(61,220,132,.5);box-shadow:0 0 14px rgba(61,220,132,.6)}
 #minis .blk.lit svg path{fill:#fff;stroke:#fff}
-#minis #fxBtn{width:auto;min-width:62px;padding:0 10px;display:flex;align-items:center;gap:5px;font-size:13px;color:#fff;white-space:nowrap}
-#fxBtn i{font-style:normal;font-size:16px;line-height:1}
+#minis #fxBtn,#minis #fxBtn2{width:46px;min-width:0;padding:0;display:flex;align-items:center;justify-content:center}#fxIco,#fxIco2{display:grid;place-items:center}#minis #fxIco svg,#minis #fxIco2 svg{width:26px;height:26px}#fxBtn2.on{background:rgba(255,176,32,.42);border-color:rgba(255,200,80,.8);box-shadow:0 0 14px rgba(255,176,32,.45)}#fxBtn.haz #fxIco{display:none}
 #fxHaz{display:none;width:24px;height:24px}
 #minis #fxBtn.haz{min-width:0;width:44px;padding:0;justify-content:center}
-#fxBtn.haz i,#fxBtn.haz b{display:none}
+#fxBtn.haz b{display:none}
 #fxBtn.haz #fxHaz{display:block}
 #minis #fxBtn.haz.on{background:rgba(255,255,255,.14);border-color:rgba(255,120,90,.7);box-shadow:none}
 #minis #fxBtn.haz.lit{background:rgba(255,80,50,.5);box-shadow:0 0 14px rgba(255,80,50,.6)}
@@ -432,7 +439,6 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .ts-row{display:flex;align-items:center;gap:8px}#tutStep{flex:none;font-size:11px;color:#7fd8ff;font-weight:800;background:rgba(64,200,255,.15);border-radius:6px;padding:2px 6px;white-space:nowrap}
 #tutText{margin:0;font-size:clamp(12.5px,1.9vw,15px);line-height:1.3;font-weight:700;color:#fff;text-shadow:0 1px 2px #000;word-break:keep-all}#tutText em{font-style:normal;color:#ffd23f}#tutText b{color:#7fd8ff;font-weight:800}
 #tutDir{flex:none;display:flex;align-items:center;gap:2px;font-size:11px;color:#ffd23f;font-weight:800}#tutDir svg{width:18px;height:18px;transition:transform .12s linear}#tutDir em{font-style:normal}
-#tutQuit{flex:none;width:26px;height:26px;min-height:26px;border-radius:8px;background:rgba(255,255,255,.12);color:#d6dde6;font-size:13px;line-height:26px;padding:0}
 #tutSub.ok #tutText{color:#3ddc84}.ts-bar{height:3px;margin-top:5px;background:rgba(255,255,255,.14);border-radius:2px;overflow:hidden}.ts-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#40c8ff,#3ddc84);transition:width .2s}
 #tutDim{position:absolute;inset:0;background:rgba(0,0,0,.58);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}#tutDim.on{opacity:1;pointer-events:auto}
 #tutAsk,#tutSub{z-index:26!important}
@@ -441,7 +447,9 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 @keyframes tutGlow{from{box-shadow:0 0 0 3px #3ddc84,0 0 14px 4px rgba(61,220,132,.55);filter:brightness(1.05)}to{box-shadow:0 0 0 5px #7dffb3,0 0 34px 12px rgba(61,220,132,.95);filter:brightness(1.35)}}
 #tutFade{position:absolute;inset:0;background:#05070a;opacity:0;pointer-events:none;transition:opacity .25s;z-index:5}#tutFade.on{opacity:1}
 @keyframes tutIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
-@media (orientation:portrait){#tutSub{top:calc(128px + var(--safeT))}}
+#tutSub{top:calc(6px + var(--safeT));max-width:max(240px,calc(100vw - 2 * (214px + max(var(--safeL),var(--safeR)))));padding:5px 8px 6px}
+.tut-on #hud .tc{display:none} /* the caption sits where the speedometer was */
+@media (orientation:portrait){#tutSub{top:calc(64px + var(--safeT));max-width:calc(100vw - 24px)}}
 #fps{position:absolute;left:50%;bottom:calc(6px + var(--safeB));transform:translateX(-50%);font-size:12px;color:var(--mute)}
 #gearR{position:absolute;right:calc(18px + var(--safeR));bottom:calc(196px + var(--safeB));font-size:12px;color:var(--mute)}
 </style>
@@ -469,13 +477,13 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
   </svg></div></div>
   <div id="btnSteer" class="hidden"><button id="sl" aria-label="왼쪽"><svg viewBox="0 0 24 24" fill="#fff"><path d="M15 4L6 12l9 8z"/></svg></button><button id="sr" aria-label="오른쪽"><svg viewBox="0 0 24 24" fill="#fff"><path d="M9 4l9 8-9 8z"/></svg></button></div>
   <div id="pedals">
-    <div id="minis"><button id="blkL" class="hidden blk" aria-label="왼쪽 깜빡이"><svg viewBox="0 0 24 24"><path d="M2.5 12 11 4.2V8.6h10v6.8H11v4.4Z"/></svg></button><button id="blkR" class="hidden blk" aria-label="오른쪽 깜빡이"><svg viewBox="0 0 24 24"><path d="M21.5 12 13 4.2V8.6H3v6.8h10v4.4Z"/></svg></button><button id="hbBtn" aria-label="사이드 브레이크">P</button><button id="fxBtn" class="hidden" aria-label="기능"><svg id="fxHaz" viewBox="0 0 24 24" fill="none" stroke-linejoin="round"><path d="M12 2.6 22.2 20.4H1.8Z" stroke="#ff3b30" stroke-width="2.4"/><path d="M12 9.4 16.5 17.2H7.5Z" stroke="#ff3b30" stroke-width="2"/></svg><i id="fxIco">⚠️</i><b id="fxLbl">깜빡이</b></button><button id="hornBtn" aria-label="경적"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 10v4h3l5 4V6L7 10z" fill="#fff"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button></div>
+    <div id="minis"><button id="blkL" class="hidden blk" aria-label="왼쪽 깜빡이"><svg viewBox="0 0 24 24"><path d="M2.5 12 11 4.2V8.6h10v6.8H11v4.4Z"/></svg></button><button id="blkR" class="hidden blk" aria-label="오른쪽 깜빡이"><svg viewBox="0 0 24 24"><path d="M21.5 12 13 4.2V8.6H3v6.8h10v4.4Z"/></svg></button><button id="hbBtn" aria-label="사이드 브레이크">P</button><button id="fxBtn2" class="hidden" aria-label="기능 2"><span id="fxIco2" aria-hidden="true"></span></button><button id="fxBtn" class="hidden" aria-label="기능"><svg id="fxHaz" viewBox="0 0 24 24" fill="none" stroke-linejoin="round"><path d="M12 2.6 22.2 20.4H1.8Z" stroke="#ff3b30" stroke-width="2.4"/><path d="M12 9.4 16.5 17.2H7.5Z" stroke="#ff3b30" stroke-width="2"/></svg><span id="fxIco" aria-hidden="true"></span></button><button id="hornBtn" aria-label="경적"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 10v4h3l5 4V6L7 10z" fill="#fff"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button></div>
     <div class="pedal" id="brake"><svg viewBox="0 0 120 120"><defs><linearGradient id="pb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a5f68"/><stop offset="1" stop-color="#22252b"/></linearGradient></defs><g class="pdl"><rect x="6" y="6" width="108" height="108" rx="22" fill="url(#pb)" stroke="rgba(255,255,255,.25)" stroke-width="2"/><g fill="#15171b"><rect x="20" y="22" width="80" height="9" rx="4"/><rect x="20" y="40" width="80" height="9" rx="4"/><rect x="20" y="58" width="80" height="9" rx="4"/><rect x="20" y="76" width="80" height="9" rx="4"/></g></g><g class="walkIco"><defs><linearGradient id="pbw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a7fd8"/><stop offset="1" stop-color="#1b3f78"/></linearGradient></defs><circle cx="60" cy="60" r="54" fill="url(#pbw)" stroke="rgba(255,255,255,.35)" stroke-width="2"/><g transform="translate(0,-9)"><path d="M60 14 L80 36 H68 V44 H52 V36 H40 Z" fill="#ffd200"/><circle cx="60" cy="52" r="7" fill="#fff"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M60 60 V76"/><path d="M60 64 L44 56"/><path d="M60 64 L76 56"/><path d="M60 76 L48 84 L52 94"/><path d="M60 76 L72 84 L68 94"/></g></g></g></svg><span id="brakeLbl">브레이크</span></div>
     <div class="pedal" id="gas"><svg viewBox="0 0 90 160"><defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a6f78"/><stop offset="1" stop-color="#25282e"/></linearGradient></defs><g class="pdl"><rect x="6" y="6" width="78" height="148" rx="20" fill="url(#pg)" stroke="rgba(255,255,255,.28)" stroke-width="2"/><g fill="#15171b"><rect x="22" y="20" width="9" height="104" rx="4"/><rect x="40" y="20" width="9" height="104" rx="4"/><rect x="58" y="20" width="9" height="104" rx="4"/></g><rect x="6" y="6" width="78" height="10" rx="5" fill="#ff3b2f" opacity=".85"/></g><g class="walkIco"><defs><linearGradient id="pgw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f9b5f"/><stop offset="1" stop-color="#16502f"/></linearGradient></defs><rect x="6" y="6" width="78" height="148" rx="38" fill="url(#pgw)" stroke="rgba(255,255,255,.35)" stroke-width="2"/><g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M44 52 L38 82"/><path d="M42 58 L28 70 L20 64"/><path d="M42 58 L56 66 L66 58"/><path d="M38 82 L52 96 L48 118"/><path d="M38 82 L26 100 L14 100"/></g><circle cx="49" cy="38" r="9" fill="#fff"/><g stroke="#bff5d4" stroke-width="4" stroke-linecap="round" opacity=".9"><path d="M66 82 H78"/><path d="M62 94 H80"/><path d="M68 106 H78"/></g></g></svg><span id="gasLbl">엑셀</span></div>
   </div>
   <div id="toast"></div><div id="fps" class="num"></div>
-  <div id="tutAsk" class="glass hidden" role="dialog" aria-label="튜토리얼"><b>📘 튜토리얼</b><span>처음 하는 법부터 여러 기술까지 알려줘요 · 안 해도 돼요</span><div><button class="primary" id="tutGo">시작하기</button><button id="tutNo">안 할래요</button></div></div>
-  <div id="tutSub" class="hidden" aria-live="polite"><div class="ts-row"><b id="tutStep">기본 1/5</b><p id="tutText"></p><span id="tutDir" class="hidden"><svg id="tutDirA" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l7.5 9.5h-4.6v9.5H9.1V12H4.5z" fill="#ffd23f"/></svg><em id="tutDirD">20m</em></span><button id="tutQuit" aria-label="튜토리얼 그만하기">✕</button></div><div class="ts-bar"><i id="tutBar"></i></div></div>
+  <div id="tutAsk" class="glass hidden" role="dialog" aria-label="튜토리얼"><b>튜토리얼</b><span>처음 하는 법부터 여러 기술까지 알려줘요 · 안 해도 돼요</span><div><button class="primary" id="tutGo">시작하기</button><button id="tutNo">안 할래요</button></div></div>
+  <div id="tutSub" class="hidden" aria-live="polite"><div class="ts-row"><b id="tutStep">기본 1/5</b><p id="tutText"></p><span id="tutDir" class="hidden"><svg id="tutDirA" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l7.5 9.5h-4.6v9.5H9.1V12H4.5z" fill="#ffd23f"/></svg><em id="tutDirD">20m</em></span></div><div class="ts-bar"><i id="tutBar"></i></div></div>
   <div id="tutDim"></div>
   <div id="tutFade"></div>
   <div id="netChip" class="glass num hidden"></div>
@@ -483,7 +491,7 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
   <canvas id="rMap" class="glass hidden" width="240" height="240"></canvas>
   <div id="rWait" class="glass hidden"></div>
   <div id="cdown" class="hidden"><b></b></div>
-  <div id="specBar" class="glass hidden"><div class="sp-who"><small id="specRole">관전</small><b id="specWho">-</b></div><button id="specCop">🚓 경찰</button><button id="specThief">🏃 도둑</button><button id="specCam">1인칭으로</button></div>
+  <div id="specBar" class="glass hidden"><div class="sp-who"><small id="specRole">관전</small><b id="specWho">-</b></div><button id="specCop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 3.4h3.4v2.6H8.6z" fill="#2f7bff"/><path d="M12 3.4h3.4v2.6H12z" fill="#ff3b30"/><path d="M3.6 13.6 5.8 8h12.4l2.2 5.6V19h-3v-2H6.6v2h-3z" fill="currentColor"/><circle cx="7.4" cy="14" r="1.4" fill="#ffd23f"/><circle cx="16.6" cy="14" r="1.4" fill="#ffd23f"/></svg> 경찰</button><button id="specThief"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14.4" cy="4.4" r="2.3" fill="currentColor"/><path d="M12.6 8.2 9.6 12.6l3.6 2.2-1.2 6.2M12.6 8.2l3 3.6 3.6-.6M9.6 12.6l-4.2 1.4M13.2 14.8l3.6 3" stroke="currentColor" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> 도둑</button><button id="specCam">1인칭으로</button></div>
   <div id="tags"></div>
 </section>
 
@@ -500,6 +508,8 @@ input[type=range]{width:180px;accent-color:var(--acc);height:38px}
 .menu-list{display:grid;gap:10px;margin-top:6px}
 .menu-list button{min-height:52px;border-radius:14px;font-weight:700;font-size:16px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
 .menu-list .primary{background:linear-gradient(180deg,#ff5a3c,#e0261b);border:0}
+#menuWrap{display:grid;gap:14px}#menuWrap.q{align-items:start}@media (orientation:landscape){#menuWrap.q{grid-template-columns:minmax(150px,200px) 1fr}}
+.mq-t{font-weight:800;font-size:13px;color:var(--mute);margin:2px 0 8px}#mqGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#mqGrid button{min-height:40px;border-radius:11px;font-weight:700;font-size:13px;padding:0 4px;background:rgba(255,255,255,.07);border:1px solid var(--line);color:#fff}#mqGrid button:active{background:rgba(255,90,60,.35)}
 </style>
 <style>
 
@@ -584,13 +594,14 @@ button{min-width:0}
   <div class="reward" id="resCoin"></div>
   <div class="menu-list"><button class="primary" id="resLobby">대기실로 (한 판 더)</button><button id="resHome">방 나가기</button></div>
 </div></div>
-<div id="menu" class="modal hidden"><div class="sheet"><h3 id="mTitle">일시정지</h3><div class="menu-list"><button class="primary" id="mResume">계속하기</button><button id="mGarage">차고</button><button id="mHome">홈으로</button></div></div></div>
+<div id="menu" class="modal hidden"><div class="sheet"><h3 id="mTitle">일시정지</h3><div id="menuWrap"><div class="menu-list"><button class="primary" id="mResume">계속하기</button><button id="mGarage">차고</button><button id="mTut" class="hidden">튜토리얼 끝내기</button><button id="mHome">홈으로</button></div><div id="mQuick" class="hidden"><div class="mq-t">바로 가기</div><div id="mqGrid"></div></div></div></div></div>
 <div id="settings" class="modal hidden"><div class="sheet">
   <h3>설정 <button class="icon" id="sClose" aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
   <div class="row"><label>시간대<small>낮 · 노을 · 밤 (헤드라이트, 가로등 점등)</small></label><div class="seg" data-key="tod"><button data-v="day">낮</button><button data-v="sunset">노을</button><button data-v="night">밤</button></div></div>
   <div class="row"><label>그래픽 품질<small>그림자 · 빛 번짐 · 반사 · 나무 밀도</small></label><div class="seg" data-key="quality"><button data-v="low">낮음</button><button data-v="medium">중간</button><button data-v="high">높음</button><button data-v="ultra">울트라</button></div></div>
   <div class="row"><label>해상도<small>낮추면 더 부드럽게 달려요</small></label><div class="seg" data-key="res"><button data-v="0.5">50%</button><button data-v="0.75">75%</button><button data-v="1">100%</button><button data-v="1.25">125%</button></div></div>
   <div class="row"><label>조향 방식</label><div class="seg" data-key="steerMode"><button data-v="wheel">핸들</button><button data-v="buttons">버튼</button></div></div>
+  <div class="row"><label>비행기 위/아래<small>당기면 위: 진짜 비행기처럼 아래로 당기면 올라가요</small></label><div class="seg" data-key="flyPitch"><button data-v="pull">당기면 위</button><button data-v="push">밀면 위</button></div></div>
   <div class="row"><label>주행 보조<small>트랙션·자세 제어 (끄면 드리프트 가능)</small></label><div class="seg" data-key="assist"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
   <div class="row"><label>소리</label><input type="range" id="vol" min="0" max="100" value="80" aria-label="소리 크기"></div>
   <div class="row"><label>FPS 표시</label><div class="seg" data-key="fps"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
@@ -614,10 +625,10 @@ button{min-width:0}
   const booted = () => { const b = document.getElementById('boot'); return !b || b.style.opacity === '0'; };
   const fix = async () => {
     const ms = document.querySelector('script[type=module]'); const base = new URL('.', ms.src);
-    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'vehicles5.js', 'net.js', 'tutorial.js', 'fx.js', 'cockpit.js', 'rocket.js', 'spacemaps.js', 'walker.js', 'engine-worklet.js'];
+    const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'vehicles5.js', 'weird.js', 'net.js', 'tutorial.js', 'fx.js', 'cockpit.js', 'rocket.js', 'spacemaps.js', 'walker.js', 'weapons.js', 'engine-worklet.js'];
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { }
     try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { }
-    await Promise.all([location.href, ...files.map(f => new URL(f, base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
+    await Promise.all([location.href, ...files.map(f => new URL(f + '?v=56', base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
     location.reload();
   };
   const help = () => { const p = document.querySelector('#boot p'); if (!p) return; p.innerHTML = '불러오지 못했어요. 인터넷 연결을 확인하고 <button id="bootFix" style="margin-left:4px;padding:6px 12px;border-radius:10px;border:0;background:#ff3b2f;color:#fff;font-weight:700">다시 불러오기</button>'; document.getElementById('bootFix').onclick = () => { p.textContent = '다시 불러오는 중…'; fix(); }; };
@@ -625,9 +636,9 @@ button{min-width:0}
   setTimeout(() => { if (booted()) sessionStorage.removeItem('rd-heal'); else help(); }, 30000);
 })();
 </script>
-<script type="module" src="./main.js"></script>
+<script type="module" src="./main.js?v=56"></script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));</script>
-<div id="roulette" class="hidden"><div class="rl-card glass"><h3 id="rlTitle">🚓 경찰 뽑는 중…</h3><div class="rl-chips" id="rlChips"></div><p id="rlRes"></p></div></div>
-<div id="flash"></div><div id="fade"></div><div id="spaceMarks"></div><div id="unlockNote" role="status" aria-live="polite"></div><div id="redFlash"></div><div id="altWarn" class="hidden"><b>비상! 비상!</b> 너무 높아요 · 내려가세요 ⬇</div>
+<div id="roulette" class="hidden"><div class="rl-card glass"><h3 id="rlTitle">경찰 뽑는 중…</h3><div class="rl-chips" id="rlChips"></div><p id="rlRes"></p></div></div>
+<div id="flash"></div><div id="fade"></div><div id="spaceMarks"></div><div id="unlockNote" role="status" aria-live="polite"></div><div id="redFlash"></div><div id="altWarn" class="hidden"><b>비상! 비상!</b> 너무 높아요 · 내려가세요</div>
 </body>
 </html>

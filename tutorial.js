@@ -2,7 +2,7 @@
 // Basics first (gas, steering, brake, reverse, camera), then techniques (drift, spin, jump, loop, parking).
 // Made forgiving: a speed limit while learning, big targets, and no restart when you overshoot - just come back.
 import * as THREE from 'three';
-import { Vehicle } from './physics.js';
+import { Vehicle } from './physics.js?v=56';
 
 // same flags as the practice pad's glow materials, so these reuse shader programs compiled at load (no hitch when a marker appears)
 const glowMat = (c, o = 0.85) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });
@@ -60,7 +60,7 @@ export function makeTutorial(ctx) {
   // ---------------------------------------------------------------- the lesson plan
   const P = () => W.map.tutorial; const PK = () => W.map.parking; const LOOP = () => (W.map.loops || [])[0];
   const STEPS = [
-    { sec: '시작', n: '', text: '튜토리얼 시작! 위 <em>자막</em>을 보고 따라 해요 🙂', start: () => [P().x, P().z, 0], auto: 2.6 },
+    { sec: '시작', n: '', text: '튜토리얼 시작! 위 <em>자막</em>을 보고 따라 해요', start: () => [P().x, P().z, 0], auto: 2.6 },
     // --- basics (speed limited so the targets are easy to hit)
     { sec: '버튼', n: '', spot: () => $('gas'), keys: ['KeyW', 'ArrowUp'], text: '초록색으로 반짝이는 게 <em>엑셀</em>이에요. 누르면 앞으로 가요! 눌러 보세요' },
     { sec: '기본', n: 1, cap: 22, start: () => [P().x, P().z, 0], text: '<em>엑셀</em>(오른쪽 페달)을 눌러 앞으로! 파란 고리를 지나가요',
@@ -77,7 +77,7 @@ export function makeTutorial(ctx) {
       init(s) { s.x0 = v().x; s.z0 = v().z; }, check(s) { const d = Math.hypot(v().x - s.x0, v().z - s.z0); const back = v().gear < 0 ? d : 0; bar(back / 4); if (back >= 4) return true; } },
     { sec: '버튼', n: '', spot: () => $('camSeg'), keys: ['KeyC'], text: '이 버튼으로 <em>시점</em>을 바꿔요 (1인칭 · 3인칭). 눌러 보세요' },
     { sec: '버튼', n: '', spot: () => $('hReset'), keys: ['KeyR'], text: '막히면 <em>다시하기</em>! 출발 자리로 돌아가요. 눌러 보세요' },
-    { sec: '기술', n: '', text: '기본 끝! 👏 이제 <em>드리프트 · 회전</em> 같은 기술을 배워요', auto: 2.8 },
+    { sec: '기술', n: '', text: '기본 끝! 이제 <em>드리프트 · 회전</em> 같은 기술을 배워요', auto: 2.8 },
     // --- techniques
     { sec: '기술', n: 1, name: '드리프트', drift: true, start: () => [150, 151, Math.PI / 2], text: '<b>드리프트</b> · 엑셀을 밟고 <em>핸들을 끝까지!</em> 차 뒤가 미끄러지면 OK',
       init(s) { s.acc = 0; circle(150, 170, 24); aim(150, 170); },
@@ -95,7 +95,7 @@ export function makeTutorial(ctx) {
     { sec: '기술', n: 5, name: '주차', cap: 12, start: () => { const b = PK().bays[PK().target]; return [b.x - 17, 32, Math.PI / 2]; }, text: '<b>주차</b> · 천천히! <em>초록 칸</em>에 넣고 멈춰요 (후진도 OK)',
       init(s) { s.b = PK().bays[PK().target]; s.t = 0; box(s.b.x, s.b.z, s.b.yaw, s.b.w, s.b.d, 0x3ddc84); aim(s.b.x, s.b.z); },
       check(s, dt) { const ok = parkedIn(s.b, 0.6, 0.35); s.t = ok ? s.t + dt : 0; bar(ok ? 0.7 + s.t / 1.5 : (1 - Math.min(1, dist(s.b.x, s.b.z) / 25)) * 0.7); if (s.t > 0.5) return true; if (!PK() || v().x > s.b.x + 9 || dist(s.b.x, s.b.z) > 30) return '지나쳤어요! 다시 해 볼게요'; } },
-    { sec: '완료', n: '', text: '🎉 <em>튜토리얼 완료!</em> 이제 자유롭게 달려 봐요', auto: 3.5, last: true },
+    { sec: '완료', n: '', text: '<em>튜토리얼 완료!</em> 이제 자유롭게 달려 봐요', auto: 3.5, last: true },
   ];
   const NB = STEPS.filter(s => s.sec === '기본' && s.n).length, NT = STEPS.filter(s => s.sec === '기술' && s.n).length;
 
@@ -104,7 +104,7 @@ export function makeTutorial(ctx) {
   function spotClear() { if (spotEl) spotEl.classList.remove('tut-focus'); if (spotOff) spotOff(); spotEl = null; spotOff = null; ui.dim.classList.remove('on'); }
   function spotOn(step) {
     const el = step.spot(); if (!el) return; spotEl = el; el.classList.add('tut-focus'); ui.dim.classList.add('on'); const idx = T.i;
-    const next = () => { if (!T.active || T.i !== idx || T.st.okT >= 0) return; chime(true); spotClear(); T.st.okT = 0.6; say('좋아요! ✔', true); bar(1); };
+    const next = () => { if (!T.active || T.i !== idx || T.st.okT >= 0) return; chime(true); spotClear(); T.st.okT = 0.6; say('좋아요!', true); bar(1); };
     const onKey = (e) => { if (step.keys.includes(e.code)) next(); }; el.addEventListener('pointerdown', next); addEventListener('keydown', onKey);
     spotOff = () => { el.removeEventListener('pointerdown', next); removeEventListener('keydown', onKey); };
   }
@@ -139,7 +139,7 @@ export function makeTutorial(ctx) {
     if (step.spot) { const V = v(); V.vx = V.vz = 0; V.yawRate = 0; return; }
     if (step.auto) { bar(s.t / step.auto); if (s.t >= step.auto) { if (step.last) stop(true); else enter(T.i + 1); } return; }
     if (!step.check) return; const r = step.check(s, dt);
-    if (r === true) { s.okT = 0; bar(1); chime(true); say('잘했어요! ✔', true); }
+    if (r === true) { s.okT = 0; bar(1); chime(true); say('잘했어요!', true); }
     else if (typeof r === 'string') { chime(false); say(r); s.fail = 0.7; clearMarks(); const V = v(); V.cap = 0.01; }
   }
   function askLogic(map) {
@@ -159,6 +159,5 @@ export function makeTutorial(ctx) {
   function onRespawn() { if (T.active && !STEPS[T.i].spot) enter(T.i, !!STEPS[T.i].start); } // the reset button lesson just moves on
   $('tutGo').addEventListener('click', () => start());
   $('tutNo').addEventListener('click', () => { T.declined = true; T.ask = false; ui.ask.classList.add('hidden'); });
-  $('tutQuit').addEventListener('click', () => stop());
   return { update, start, stop, onRespawn, goto: (i) => { if (T.active) enter(i, true); }, get active() { return T.active; }, get info() { return { i: T.i, n: STEPS.length, st: T.st, ask: T.ask, text: ui.text.textContent, head: ui.step.textContent }; } };
 }

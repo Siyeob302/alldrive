@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js';
-import { shared, rod, canvasScreen, flattenByMaterial, HOOK } from './cars.js';
-import { buildRider, H } from './vehicles2.js';
+import { TEX, clamp, lerp } from './util.js?v=56';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK } from './cars.js?v=56';
+import { buildRider, H } from './vehicles2.js?v=56';
 const { loft, box, tube, V, emissive, tireGeo, discGeo, finish } = H;
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const physPaint = (spec, opt, o = {}) => new THREE.MeshPhysicalMaterial({ color: new THREE.Color(opt.paint || spec.paints[0]), metalness: spec.metal ?? 0.3, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.08, ...o });
@@ -256,8 +256,10 @@ function buildFire(spec, opt) {
   for (const s of [1, -1]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(2.25, 0.3), std({ map: band, roughness: 0.4 })); b.position.set(s * 1.256, 1.45, 2.85); b.rotation.y = s * Math.PI / 2; body.add(b); }
   const lad = new THREE.Group(); lad.position.set(0, 3.1, -3.5); body.add(lad); const turn = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 0.3, 24), c.steel); lad.add(turn);
   const ladP = new THREE.Group(); ladP.position.y = 0.3; lad.add(ladP); const lm = std({ color: 0xd8dade, metalness: 0.85, roughness: 0.3 });
-  for (const s of [1, -1]) { const rail = box(0.08, 0.15, 8.5, lm); rail.position.set(s * 0.45, 0.2, 4.0); ladP.add(rail); const rail2 = box(0.06, 0.12, 8.0, lm); rail2.position.set(s * 0.35, 0.45, 4.1); ladP.add(rail2); }
-  for (let z = 0.2; z < 8.2; z += 0.35) { const rg = box(0.9, 0.04, 0.04, lm); rg.position.set(0, 0.2, z); ladP.add(rg); }
+  const fly = new THREE.Group(); ladP.add(fly); /* the fly section slides out of the base ladder */
+  for (const s of [1, -1]) { const rail = box(0.08, 0.15, 8.5, lm); rail.position.set(s * 0.45, 0.2, 4.0); ladP.add(rail); const rail2 = box(0.06, 0.12, 8.0, lm); rail2.position.set(s * 0.35, 0.45, 4.1); fly.add(rail2); }
+  for (let z = 0.2; z < 8.2; z += 0.35) { const rg = box(0.9, 0.04, 0.04, lm); rg.position.set(0, 0.2, z); ladP.add(rg); const r2 = box(0.7, 0.035, 0.035, lm); r2.position.set(0, 0.45, z + 0.1); fly.add(r2); }
+  const tipM = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.06), std({ color: 0xc8102e, roughness: 0.5 })); tipM.position.set(0, 0.62, 8.1); fly.add(tipM); let up = 0;
   const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.5, 24), std({ color: 0xc8102e, roughness: 0.6 })); reel.rotation.z = Math.PI / 2; reel.position.set(0, 3.2, 0.6); body.add(reel);
   // light bar (red/white) for the siren
   const r = new THREE.MeshStandardMaterial({ color: 0x5a0000, emissive: 0xff1a1a, emissiveIntensity: 0.2, roughness: 0.2, transparent: true, opacity: 0.92 }), b = new THREE.MeshStandardMaterial({ color: 0x5a5a5a, emissive: 0xffffff, emissiveIntensity: 0.2, roughness: 0.2, transparent: true, opacity: 0.92 });
@@ -265,7 +267,9 @@ function buildFire(spec, opt) {
   const { tail, rev } = rearLights(body, -4.1, lampGroups);
   const wheels = truckWheels(body, [[3.1, true], [-2.4, false]], 0.55);
   flattenByMaterial(body, new Set([lad, c.swg, c.cab, c.bump, comp, ...wheels.map(w => w.piv)]), new Set([c.chrome, c.black, c.steel]));
-  const extra = { inter: interStub(c.eye, { steer: c.swg, cluster: c.cl, accent: std({ emissive: 0xff3030 }) }), animate(v) { truckAnim(root, v); spinWheels(wheels, v); c.swg.rotation.z = (v.steer || 0) * 2.6; } };
+  const extra = { inter: interStub(c.eye, { steer: c.swg, cluster: c.cl, accent: std({ emissive: 0xff3030 }) }), ladderUp: false, animate(v, dt = 0.016) { truckAnim(root, v); spinWheels(wheels, v); c.swg.rotation.z = (v.steer || 0) * 2.6;
+    const want = this && this.ladderUp ? 1 : 0; up += Math.sign(want - up) * Math.min(Math.abs(want - up), dt * 0.42); const e = up * up * (3 - 2 * up); /* raise to ~62 degrees, then slide the fly section out */
+    ladP.rotation.x = -1.08 * Math.min(1, e * 1.6); fly.position.z = 6.2 * Math.max(0, (e - 0.45) / 0.55); } };
   return finish(spec, { root, body, paint, deform, glass: c.glass, lampGroups, lamps: { head: [c.head], tail: [tail], rev: [rev] }, special: { lightbar: { r, b } }, extra });
 }
 
@@ -397,7 +401,7 @@ function buildGarbage(spec, opt) {
   const white = std({ color: 0xf2f2f2, roughness: 0.35, metalness: 0.1 }); const steel = c.steel; const dark = std({ color: 0x1c1d20, roughness: 0.6 });
   // rounded body box with ribs and a stripe
   const bodyL = loft([[-3.0, 1.18, 1.2, 3.35, 4], [-2.9, 1.22, 1.15, 3.45, 5], [1.5, 1.22, 1.15, 3.45, 5], [1.75, 1.18, 1.2, 3.35, 4]]); const bm = new THREE.Mesh(bodyL.patch(0, 1, 0, 1, 24, 40), paint); bm.castShadow = true; body.add(bm); deform.push(bm);
-  const stripeT = canvasTex(1024, 128, (x, w, h) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); x.fillStyle = '#1b5e20'; x.font = '900 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('깨끗한 우리 동네 ♻  CLEAN CITY', w / 2, h / 2 + 4); });
+  const stripeT = canvasTex(1024, 128, (x, w, h) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); x.fillStyle = '#1b5e20'; x.font = '900 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('깨끗한 우리 동네  ·  CLEAN CITY', w / 2, h / 2 + 4); });
   for (const s of [1, -1]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.5), std({ map: stripeT, roughness: 0.4 })); st.position.set(s * 1.235, 2.3, -0.65); st.rotation.y = s * Math.PI / 2; body.add(st); for (let i = 0; i < 6; i++) { const rb = box(0.04, 2.1, 0.08, steel); rb.position.set(s * 1.24, 2.3, -2.6 + i * 0.85); body.add(rb); } }
   // rear hopper + tailgate (angled), loading lip, steps and grab bars
   const hop = loft([[-4.05, 1.1, 0.75, 2.9, 3.5], [-3.8, 1.18, 0.7, 3.25, 4], [-3.05, 1.2, 0.8, 3.4, 4.5]]); const hm = new THREE.Mesh(hop.patch(0, 1, 0, 1, 12, 30), white); hm.castShadow = true; body.add(hm); deform.push(hm);

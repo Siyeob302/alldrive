@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { buildCockpit } from './cockpit.js';
+import { buildCockpit } from './cockpit.js?v=56';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp } from './util.js';
-import { shared, rod, curve1D, canvasScreen, deformCar, repairCar, snapshotHomes, flattenByMaterial, HOOK } from './cars.js';
+import { TEX, clamp, lerp } from './util.js?v=56';
+import { shared, rod, curve1D, canvasScreen, deformCar, repairCar, snapshotHomes, flattenByMaterial, HOOK } from './cars.js?v=56';
 
 // ------------------------------------------------------------------ specs
 export const EXTRA = [
@@ -113,6 +113,11 @@ function bentLimb(colFn, mat, seg = 12, n1 = 7, n2 = 7) {
 let HAIRT = null; function hairTex() { if (HAIRT) return HAIRT; const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#7a7a7a'; x.fillRect(0, 0, 256, 256); let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 1400; i++) { const v = 60 + r() * 150 | 0; x.strokeStyle = `rgba(${v},${v},${v},${0.25 + r() * 0.4})`; x.lineWidth = 0.6 + r() * 1.4; const px = r() * 256; x.beginPath(); x.moveTo(px, 0); x.bezierCurveTo(px + (r() - 0.5) * 16, 90, px + (r() - 0.5) * 16, 170, px + (r() - 0.5) * 10, 256); x.stroke(); } // strands from crown to tips
   HAIRT = new THREE.CanvasTexture(c); HAIRT.colorSpace = THREE.SRGBColorSpace; HAIRT.wrapS = HAIRT.wrapT = THREE.RepeatWrapping; HAIRT.repeat.set(3, 1); return HAIRT; }
+function bakeFingers(hand, palm, thumb, mat) { hand.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert(); const parts = [], drop = [];
+  hand.traverse(o => { if (o.isMesh && o !== palm && o !== thumb) { const g = o.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); parts.push(g.index ? g.toNonIndexed() : g); drop.push(o); } });
+  for (const o of drop) { let top = o; while (top.parent && top.parent !== hand) top = top.parent; if (top.parent) hand.remove(top); } if (!parts.length) return;
+  let n = 0; for (const g of parts) n += g.attributes.position.count; const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0; for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); hand.add(new THREE.Mesh(geo, mat)); }
 const FING = new Map(); function fingerGeo(r, L) { const k = r.toFixed(4) + '|' + L.toFixed(4); let g = FING.get(k); if (!g) { g = new THREE.CapsuleGeometry(r, Math.max(0.001, L - r * 1.2), 3, 7); FING.set(k, g); } return g; }
 const EYE = {}; function eyeParts() { if (!EYE.w) { EYE.w = new THREE.MeshStandardMaterial({ color: 0xf2eee8, roughness: 0.25 }); EYE.i = new THREE.MeshStandardMaterial({ color: 0x3a2414, roughness: 0.15 }); EYE.p = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.05, metalness: 0.2 }); EYE.hl = new THREE.MeshBasicMaterial({ color: 0xffffff }); EYE.lip = new THREE.MeshStandardMaterial({ color: 0xb06a60, roughness: 0.45 }); EYE.lip2 = new THREE.MeshStandardMaterial({ color: 0x9a5550, roughness: 0.5 }); } return EYE; }
 export function buildRider(o) {
@@ -148,7 +153,8 @@ export function buildRider(o) {
     { const curl = street ? 0.55 : 1, sx = k === 'L' ? 1 : -1; /* index finger on the thumb side */ palm.scale.set(0.98, 1.08, 0.66); // four jointed fingers, curled round the grip (relaxed when walking)
       for (let f = 0; f < 4; f++) { const L1 = [0.026, 0.03, 0.028, 0.022][f], L2 = L1 * 0.78, rr = [0.0098, 0.0102, 0.0098, 0.0086][f]; const fg = new THREE.Group(); fg.position.set(sx * (-0.026 + f * 0.0175), 0.072 - Math.abs(f - 1.4) * 0.004, 0.004); fg.rotation.set(0.45 * curl, 0, sx * (f - 1.5) * 0.05); hand.add(fg);
         const s1 = new THREE.Mesh(fingerGeo(rr, L1), gloveM); s1.position.y = L1 / 2; fg.add(s1); const j = new THREE.Group(); j.position.y = L1; j.rotation.x = 1.05 * curl; fg.add(j); const s2 = new THREE.Mesh(fingerGeo(rr * 0.92, L2), gloveM); s2.position.y = L2 / 2; j.add(s2);
-        const j2 = new THREE.Group(); j2.position.y = L2; j2.rotation.x = 0.7 * curl; j.add(j2); const s3 = new THREE.Mesh(fingerGeo(rr * 0.84, L2 * 0.7), gloveM); s3.position.y = L2 * 0.35; j2.add(s3); } }
+        const j2 = new THREE.Group(); j2.position.y = L2; j2.rotation.x = 0.7 * curl; j.add(j2); const s3 = new THREE.Mesh(fingerGeo(rr * 0.84, L2 * 0.7), gloveM); s3.position.y = L2 * 0.35; j2.add(s3); }
+      bakeFingers(hand, palm, thumb, gloveM); }
     g.add(hand); P['h' + k] = hand;
     const foot = new THREE.Group(); const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.15, 6, 12), bootM); boot.rotation.x = Math.PI / 2; boot.scale.set(1, 1, 0.82); boot.position.set(0, 0.0, 0.06); foot.add(boot); const sole = new THREE.Mesh(street ? new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1.05, 0.42, 1.02) : new THREE.BoxGeometry(0.095, 0.022, 0.25), soleM); sole.position.set(0, street ? -0.036 : -0.04, 0.06); foot.add(sole); if (street) { boot.scale.set(1.08, 1.05, 0.9); const lace = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.09), soleM); lace.position.set(0, 0.04, 0.1); lace.rotation.x = 0.35; foot.add(lace); } const toe = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.05), armor); toe.position.set(0, 0.01, 0.16); if (!cyc && !casual) foot.add(toe); foot.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.add(foot); P['f' + k] = foot;
   }

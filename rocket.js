@@ -3,10 +3,10 @@
 // physics with gimballed thrust, auto-stabilisation, landing / crash, and a chase camera that keeps the whole rocket in view.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, smooth, rng } from './util.js';
-import { Plane } from './physics.js';
-import { interStub } from './vehicles4.js';
-import { buildCockpit } from './cockpit.js';
+import { clamp, lerp, smooth, rng } from './util.js?v=56';
+import { Plane } from './physics.js?v=56';
+import { interStub } from './vehicles4.js?v=56';
+import { buildCockpit } from './cockpit.js?v=56';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const G0 = 9.81;
@@ -17,6 +17,9 @@ export const ROCKETS = [
   { ...base, id: 'rocketS', rocket: 'S', cat: '우주', tags: ['미니'], badge: 'R', name: '스카이 호퍼', short: '작은 로켓', cls: '작은 유인 로켓', engine: '액체 로켓 엔진 1기', mass: 18000, top: 5400,
     desc: '우주 기지 발사대에서 출발. 가속을 꾹 눌러 15초 넘게 올라가면 우주! 달·화성에 착륙할 수 있어요', twr: 2.35, sound: { type: 'rocket', big: 0 }, paints: ['#c8102e', '#1f5fb0', '#121314', '#f2b400', '#2e8b57'],
     shape: { L: 3.6, W: 3.6, wr: 0.3, ww: 0.2, zf: 1, zr: -1, track: 2, clear: 0.3, H: 17.6 }, cam: [34, 0] },
+  { ...base, id: 'rocketSat', rocket: 'S', sat: true, cat: '우주', tags: ['위성'], badge: 'S', name: '위성 로켓', short: '위성 로켓', cls: '인공위성 발사 로켓', engine: '액체 로켓 엔진 1기', mass: 17000, top: 5400,
+    desc: '꼭대기에 인공위성을 싣고 날아가요. 하늘이나 우주에서 위성 분리 버튼을 누르면 위성이 떨어져 나가 태양전지판을 펼쳐요', twr: 2.4, sound: { type: 'rocket', big: 0 }, paints: ['#1f5fb0', '#e8e8e8', '#121314', '#c8102e', '#2e8b57'],
+    shape: { L: 3.6, W: 3.6, wr: 0.3, ww: 0.2, zf: 1, zr: -1, track: 2, clear: 0.3, H: 16.4 }, cam: [32, 0] },
   { ...base, id: 'rocketL', rocket: 'L', cat: '우주', tags: ['초대형'], badge: 'T', name: '타이탄 헤비', short: '큰 로켓', cls: '거대한 우주 로켓', engine: '로켓 엔진 27기', mass: 140000, top: 5400,
     desc: '양옆에 부스터 2개를 단 거대한 로켓. 우주에 가면 부스터가 분리돼요. 달·화성에 착륙할 수 있어요', twr: 1.95, sound: { type: 'rocket', big: 1 }, paints: ['#121314', '#c8102e', '#1f5fb0', '#f2b400', '#e8e8e8'],
     shape: { L: 13, W: 13, wr: 0.3, ww: 0.2, zf: 1, zr: -1, track: 2, clear: 0.3, H: 66 }, cam: [118, 0] },
@@ -96,7 +99,7 @@ export function buildRocket(spec, opt = {}) {
   const heat = new THREE.MeshStandardMaterial({ color: 0x4a3426, roughness: 0.9 });
   const grid = new THREE.MeshStandardMaterial({ map: gridTex(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6 });
   const buckets = new Map(); const put = (mat, g) => { if (!buckets.has(mat)) buckets.set(mat, []); buckets.get(mat).push(ni(g)); };
-  const pm = { outer: plumeMat(false), core: plumeMat(true) }; const plumes = []; const legs = []; const gfins = []; let boosters = null; let eye, look = -0.08, ckType = null;
+  const pm = { outer: plumeMat(false), core: plumeMat(true) }; const plumes = []; const legs = []; const gfins = []; let boosters = null; let eye, look = -0.08, ckType = null; let sat = null;
   if (!big) { // ---- Sky Hopper: one-engine booster, crew capsule and launch escape tower (17.6 m)
     const R = 0.86;
     const skin = new THREE.MeshStandardMaterial({ map: skinTex({ seed: 5, seam: 160, roll: [[0.04, 0.13], [0.86, 0.93]], soot: 0.12, text: [[0.375, 0.52, 64, 'ALL DRIVE', '#16233f'], [0.875, 0.52, 64, 'ALL DRIVE', '#16233f']], patch: [0.125, 0.72] }), roughness: 0.42, metalness: 0.05 });
@@ -109,12 +112,14 @@ export function buildRocket(spec, opt = {}) {
     put(paint, cyl(R + 0.01, R + 0.01, 10.6, 11.2, 64)); // painted band under the interstage
     put(dark, cyl(R, R, 11.2, 11.8, 64)); // interstage
     put(heat, cyl(R, R * 0.98, 11.8, 12.0, 64)); // heat shield edge
+    if (!spec.sat) {
     const cap = new THREE.CylinderGeometry(0.42, R * 0.98, 2.7, 64, 1, true); cap.rotateY(Math.PI); cap.translate(0, 13.35, 0); put(capT, cap); // main window (u = 0.5) faces +z
     put(dark, cyl(0.42, 0.34, 14.7, 15.0, 32)); // docking ring
     for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + Math.PI / 4; const b = new THREE.BoxGeometry(0.12, 0.2, 0.12); b.translate(Math.cos(a) * 0.72, 13.0, Math.sin(a) * 0.72); put(dark, b); } // RCS quads
     // launch escape tower
     const tw = []; const tb = 15.0, tt = 16.5; for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + Math.PI / 4; const p0 = V(Math.cos(a) * 0.3, tb, Math.sin(a) * 0.3), p1 = V(Math.cos(a) * 0.12, tt, Math.sin(a) * 0.12); lattice(p0, p1, 0.025, steel, tw); const a2 = (i + 1) / 4 * Math.PI * 2 + Math.PI / 4; lattice(p0, V(Math.cos(a2) * 0.21, (tb + tt) / 2, Math.sin(a2) * 0.21), 0.015, steel, tw); }
     for (const g of tw) put(steel, g); put(paint, cyl(0.16, 0.16, 16.5, 17.2, 24)); put(paint, lathe(ogive(0.16, 0.4, 17.2, 8), 24)); put(dark, cyl(0.17, 0.17, 16.45, 16.6, 24));
+    } else sat = satelliteRig(body, put, dark, steel, R);
     // four swept fins
     for (let i = 0; i < 4; i++) { const g = fin(R - 0.05, 1.0, 3.8, 1.05, -0.35, 0.07); g.rotateY(-i * Math.PI / 2); put(paint, g); }
     // grid fins at the top of the booster (deploy for the descent)
@@ -124,7 +129,7 @@ export function buildRocket(spec, opt = {}) {
     for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; const pv = new THREE.Group(); pv.position.set(Math.cos(a) * (R + 0.08), 3.0, Math.sin(a) * (R + 0.08)); pv.rotation.y = -a; body.add(pv); const arm = new THREE.Group(); pv.add(arm);
       const L = 3.5; const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, L, 0.26).translate(0, L / 2, 0), legM); arm.add(leg); const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.1, 12).translate(0, L, 0), steel); arm.add(foot); legs.push({ arm, max: 2.66 }); }
     plumes.push(makePlume(0.5, 14, body, V(0, 0.05, 0), pm));
-    eye = V(0, 13.2, 0.46); ckType = 'capsule';
+    eye = spec.sat ? V(0, 11.0, R + 0.45) : V(0, 13.2, 0.46); ckType = spec.sat ? null : 'capsule'; if (spec.sat) look = -1.1; // the satellite rocket has a camera on the side looking down
   } else { // ---- Titan Heavy: core + two side boosters, 27 engines, second stage and payload fairing (66 m)
     const R = 2.4, RB = 1.9, BX = 4.55;
     const skin = new THREE.MeshStandardMaterial({ map: skinTex({ seed: 7, seam: 110, soot: 0.1, text: [[0.375, 0.55, 150, 'ALL DRIVE', '#16233f'], [0.875, 0.55, 150, 'TITAN', '#16233f']], patch: [0.125, 0.86] }), roughness: 0.45 });
@@ -163,6 +168,9 @@ export function buildRocket(spec, opt = {}) {
   const ck = ckType ? buildCockpit(ckType, eye) : null; if (ck) root.add(ck.group);
   let ign = 0, legK = 0, finK = 0, t = 0; const tmp = V();
   const extra = { rocket: spec.rocket, plumes, rocketLight: light,
+    satGone: false,
+    releaseSat(v) { if (!sat || this.satGone) return false; sat.release(root, v); this.satGone = true; return true; },
+    repair() { if (sat) { sat.attach(); this.satGone = false; } },
     inter: Object.assign(interStub(eye, { accent: new THREE.MeshStandardMaterial({ emissive: 0x40c8ff }) }), { lookPitch: look }),
     animate(v, dt, fp) {
       root.position.set(v.x, v.y, v.z); const q = v.q || [0, 0, 0, 1]; root.quaternion.set(q[0], q[1], q[2], q[3]); t += dt || 0.016;
@@ -176,9 +184,39 @@ export function buildRocket(spec, opt = {}) {
       const legT = v.legs ?? 0; legK += (legT - legK) * clamp((dt || 0.016) * 1.4, 0, 1); for (const L of legs) L.arm.rotation.z = -L.max * legK;
       const finT = v.fins ?? 0; finK += (finT - finK) * clamp((dt || 0.016) * 2, 0, 1); for (const f of gfins) f.rotation.z = -finK * 1.45;
       if (boosters) boosters.visible = !(v.stage >= 2);
-      if (ck) ck.update(v, fp, dt || 0.016); void tmp;
+      if (ck) ck.update(v, fp, dt || 0.016); if (sat) sat.tick(v, dt || 0.016); void tmp;
     } };
   return finishRocket(spec, root, body, paint, extra);
+}
+// ------------------------------------------------------------------ the satellite on top of the satellite rocket
+function goldTex() { const c = canvas(256, 256), g = c.getContext('2d'); g.fillStyle = '#c99a2e'; g.fillRect(0, 0, 256, 256); const r = rng(21);
+  for (let i = 0; i < 260; i++) { const x = r() * 256, y = r() * 256, w = 10 + r() * 60, h = 6 + r() * 40; const v = r(); g.fillStyle = v < 0.5 ? `rgba(255,226,140,${0.2 + r() * 0.4})` : `rgba(110,70,10,${0.15 + r() * 0.35})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y + h * 0.3); g.lineTo(x + w * 0.7, y + h); g.lineTo(x - w * 0.2, y + h * 0.7); g.closePath(); g.fill(); } // crinkled foil
+  const t = texOf(c); t.repeat.x = 1; return t; }
+function panelTex() { const c = canvas(128, 256), g = c.getContext('2d'); g.fillStyle = '#0d1a3a'; g.fillRect(0, 0, 128, 256); for (let y = 0; y < 256; y += 16) for (let x = 0; x < 128; x += 16) { g.fillStyle = `rgb(${18 + (x * 3 + y) % 14},${40 + (x + y * 2) % 18},${96 + (x * 5 + y) % 30})`; g.fillRect(x + 1, y + 1, 14, 14); } g.fillStyle = '#c9ccd2'; g.fillRect(0, 0, 128, 2); g.fillRect(0, 254, 128, 2); g.fillRect(63, 0, 2, 256); const t = texOf(c); t.repeat.x = 1; return t; }
+function satelliteRig(body, put, dark, steel, R) {
+  put(dark, cyl(R * 0.98, 0.62, 12.0, 12.55, 48)); put(steel, cyl(0.62, 0.62, 12.55, 12.62, 32)); // payload adapter
+  const gold = new THREE.MeshStandardMaterial({ map: goldTex(), roughness: 0.32, metalness: 0.85 }), white = new THREE.MeshStandardMaterial({ color: 0xe8e8e6, roughness: 0.5 });
+  const pm = new THREE.MeshStandardMaterial({ map: panelTex(), roughness: 0.3, metalness: 0.5, side: THREE.DoubleSide });
+  const g = new THREE.Group(); g.position.set(0, 12.62, 0); body.add(g); const home = { p: g.position.clone(), q: g.quaternion.clone() };
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.6, 1.3), gold); bus.position.y = 0.8; bus.castShadow = true; g.add(bus);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.06, 1.34), white); top.position.y = 1.62; g.add(top);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 8, 0, Math.PI * 2, 0, 0.75), white); dish.material.side = THREE.DoubleSide; dish.rotation.x = Math.PI; dish.position.y = 2.25; g.add(dish); const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.6, 6), steel); feed.position.y = 2.05; g.add(feed);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8), steel); mast.position.y = 1.9; g.add(mast);
+  for (const [x, z] of [[0.55, 0.55], [-0.55, 0.55], [0.55, -0.55], [-0.55, -0.55]]) { const th = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 8), steel); th.position.set(x, 0.05, z); th.rotation.x = Math.PI; g.add(th); } // thrusters
+  const sens = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.3, 12), dark); sens.rotation.x = Math.PI / 2; sens.position.set(0.35, 1.2, 0.72); g.add(sens);
+  // two solar wings: folded flat against the sides for launch, they swing out and unfold in orbit
+  const wings = []; for (const sx of [1, -1]) { const w = new THREE.Group(); w.position.set(sx * 0.66, 0.85, 0); g.add(w); const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.05), steel); yoke.position.x = sx * 0.2; w.add(yoke);
+    const leaves = []; for (let i = 0; i < 3; i++) { const p = new THREE.Group(); p.position.x = sx * (0.4 + i * 1.12); w.add(p); const m = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.03, 1.2), pm); m.position.x = sx * 0.55; p.add(m); leaves.push(p); }
+    wings.push({ w, leaves, sx }); }
+  let k = 0, free = null; const fold = (u) => { for (const { w, leaves, sx } of wings) { w.rotation.z = sx * (1 - u) * Math.PI / 2; leaves.forEach((p, i) => { p.position.x = sx * lerp(0.4 + i * 0.04, 0.4 + i * 1.12, u); p.visible = i === 0 || u > 0.05; }); w.rotation.x = u * 0.0; } };
+  fold(0);
+  return {
+    release(root, v) { g.updateMatrixWorld(true); const scene = root.parent; if (!scene) return; const p = g.getWorldPosition(V()), q = g.getWorldQuaternion(new THREE.Quaternion()); body.remove(g); scene.add(g); g.position.copy(p); g.quaternion.copy(q);
+      const n = V(0, 1, 0).applyQuaternion(root.quaternion); free = { vx: (v.vx || 0) + n.x * 2.2, vy: (v.vy || 0) + n.y * 2.2, vz: (v.vz || 0) + n.z * 2.2, spin: V(0.05, 0.12, 0.03), t: 0, x0: v.x, z0: v.z }; },
+    attach() { if (!free) return; g.parent && g.parent.remove(g); body.add(g); g.position.copy(home.p); g.quaternion.copy(home.q); free = null; k = 0; fold(0); },
+    tick(v, dt) { if (!free) return; free.t += dt; free.vy -= (v.gNow ?? 0) * dt; g.position.x += free.vx * dt; g.position.y += free.vy * dt; g.position.z += free.vz * dt; g.rotateX(free.spin.x * dt); g.rotateY(free.spin.y * dt); g.rotateZ(free.spin.z * dt);
+      if (free.t > 1.2) { k = Math.min(1, k + dt * 0.45); fold(k * k * (3 - 2 * k)); }
+      if (Math.hypot(v.x - g.position.x, v.z - g.position.z) > 25000 || free.t > 240 || (!v.inSpace && free.t > 40)) { g.visible = false; } else g.visible = true; } };
 }
 function finishRocket(spec, root, body, paint, extra) {
   const S = spec.shape;
@@ -200,7 +238,7 @@ export class Rocket extends Plane {
   syncQ() { const q = this.quat; this.q = [q.x, q.y, q.z, q.w]; }
   nose(out) { return out.set(0, 1, 0).applyQuaternion(this.quat); }
   update(dt, inp, map) {
-    this.events.length = 0; const sp = this.spec; const space = !!map.space; this.vac = !!map.vacuum;
+    this.events.length = 0; const sp = this.spec; const space = !!map.space; this.vac = !!map.vacuum; this.inSpace = space; this.gNow = space ? 0 : (map.gravity ?? G0);
     this.joyX = lerp(this.joyX, inp.joyX || 0, 1 - Math.exp(-dt * 6)); this.joyY = lerp(this.joyY, inp.joyY || 0, 1 - Math.exp(-dt * 6));
     if (inp.up) this.throttle = Math.min(1, this.throttle + dt * 0.75); if (inp.down) this.throttle = Math.max(0, this.throttle - dt * 0.9);
     this.retro = space && !!inp.down && this.throttle <= 0.001;
@@ -219,6 +257,7 @@ export class Rocket extends Plane {
       if (map.exitAlt && this.alt > map.exitAlt && this.vy > 5 && !this.sent) { this.sent = true; this.events.push({ t: 'toSpace' }); } }
     else { this.legs = 0; this.fins = 0; this.alt = map.altOf ? map.altOf(this.x, this.y, this.z) : 0;
       if (!this.sent && map.planets) for (const p of map.planets) { if (this.auto && p.id !== this.auto) continue; const dx = this.x - p.c.x, dy = this.y - p.c.y, dz = this.z - p.c.z; const d = Math.hypot(dx, dy, dz); const radial = (this.vx * dx + this.vy * dy + this.vz * dz) / d;
+        if (p.sun) { if (d - p.r < p.cap && radial < 0) { const k = radial / d; this.vx -= dx * k * 1.6; this.vy -= dy * k * 1.6; this.vz -= dz * k * 1.6; } continue; } /* no landing on the Sun: it turns you back */
         if (d - p.r < p.cap && radial < 0) { this.sent = true; this.events.push({ t: 'toPlanet', id: p.id }); break; } } }
   }
   step(h, map, space, g, thrA) {
@@ -230,8 +269,10 @@ export class Rocket extends Plane {
     // attitude
     if (space) { // rate control: stick pitches / yaws the nose, roll is held
       const right = tv2.set(1, 0, 0).applyQuaternion(this.quat), front = tv3.set(0, 0, 1).applyQuaternion(this.quat);
-      const wp = -this.joyY * 0.9, wy = -this.joyX * 0.9; this.wv.x += (wp - this.wv.x) * Math.min(1, h * 4); this.wv.y += (wy - this.wv.y) * Math.min(1, h * 4);
+      const wp = -this.joyY * 0.9, wy = this.joyX * 0.9; /* stick right turns the nose right on screen */ this.wv.x += (wp - this.wv.x) * Math.min(1, h * 4); this.wv.y += (wy - this.wv.y) * Math.min(1, h * 4);
       tq.setFromAxisAngle(right, this.wv.x * h); tq2.setFromAxisAngle(front, this.wv.y * h); this.quat.premultiply(tq).premultiply(tq2).normalize(); void nose;
+      { const n = tv2.set(0, 1, 0).applyQuaternion(this.quat), u = tv3.set(0, 0, -1).applyQuaternion(this.quat); if (Math.abs(n.y) < 0.96) { // keep the view level: the rocket slowly rolls so 'up' on screen stays up, which makes steering much easier
+          const want = V(0, 1, 0).addScaledVector(n, -n.y).normalize(); const a = Math.atan2(n.dot(V().crossVectors(u, want)), u.dot(want)); tq.setFromAxisAngle(n, a * (1 - Math.exp(-h * 1.6))); this.quat.premultiply(tq).normalize(); } }
       if (map.planets && Math.abs(this.joyX) < 0.08 && Math.abs(this.joyY) < 0.08) { // gentle aim assist: a world close to the nose pulls it the last few degrees
         const n0 = this.nose(tv2.clone()); let best = null, bc = -1; for (const p of map.planets) { tv3.set(p.c.x - this.x, p.c.y - this.y, p.c.z - this.z); const d = tv3.length(); if (d < 1) continue; tv3.multiplyScalar(1 / d); const c = n0.dot(tv3); const cone = Math.cos(Math.min(0.35, Math.asin(Math.min(1, (p.r + p.cap) / d)) + 0.19)); if (c > cone && c > bc) { bc = c; best = tv3.clone(); } }
         if (best) { tq.setFromUnitVectors(n0, best); tq2.identity().slerp(tq, 1 - Math.exp(-h * 0.9)); this.quat.premultiply(tq2).normalize(); } }

@@ -2,10 +2,10 @@
 // The body is the game's street-style character (smooth limbs, real proportions) driven by a procedural gait:
 // feet plant and swing, the hips rise and fall with the stride, arms swing opposite the legs, the body leans into a run.
 import * as THREE from 'three';
-import { clamp, lerp } from './util.js';
-import { Heli } from './physics.js';
-import { buildRider } from './vehicles2.js';
-import { interStub } from './vehicles4.js';
+import { clamp, lerp } from './util.js?v=56';
+import { Heli } from './physics.js?v=56';
+import { buildRider } from './vehicles2.js?v=56';
+import { interStub } from './vehicles4.js?v=56';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const base = { kind: 'walk', walk: true, hp: 0, torque: 0, z100: '—', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 1, curve: 'na', collK: 1, wheelR: 0.3, metal: 0, style: { hlY: 1, tlY: 1 }, inter: { accent: 0x40c8ff },
@@ -84,7 +84,7 @@ export class Walker {
     if (this.fp) { this.yaw -= jx * 2.3 * dt; mag = Math.abs(jy); dx = Math.sin(this.yaw) * Math.sign(jy); dz = Math.cos(this.yaw) * Math.sign(jy); } // first person: stick turns, pushes forward / back
     else { const cy = this.camYaw; const wx = Math.sin(cy) * jy - Math.cos(cy) * jx, wz = Math.cos(cy) * jy + Math.sin(cy) * jx; mag = Math.min(1, Math.hypot(jx, jy)); const L = Math.hypot(wx, wz) || 1; dx = wx / L; dz = wz / L; }
     const runB = !!inp.up; this.run += ((runB ? 1 : 0) - this.run) * clamp(dt * 5, 0, 1);
-    const maxS = this.swim ? lerp(1.1, 1.9, this.run) : lerp(1.7, 6.4, this.run); const tvx = dx * mag * maxS, tvz = dz * mag * maxS; const acc = this.swim ? 2.5 : this.onGround ? 9 : 1.6;
+    const lowG = g < 5; const maxS = this.swim ? lerp(1.1, 1.9, this.run) : lowG ? lerp(2.4, 9.5, this.run) : lerp(1.7, 6.4, this.run); const tvx = dx * mag * maxS, tvz = dz * mag * maxS; const acc = this.swim ? 2.5 : this.onGround ? 9 : lowG ? 4.5 : 1.6; /* on the Moon you bound along in long hops */
     this.vx += (tvx - this.vx) * clamp(dt * acc, 0, 1); this.vz += (tvz - this.vz) * clamp(dt * acc, 0, 1);
     if (!this.fp && mag > 0.15) { const want = Math.atan2(dx, dz); let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += clamp(d, -9 * dt, 9 * dt); }
     // jump (the 점프 button): a short crouch, then up; very high on the Moon

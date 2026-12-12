@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp, smooth } from './util.js';
+import { TEX, clamp, lerp, smooth } from './util.js?v=56';
 export const HOOK = {}; // filled by vehicles2.js (seated driver builder)
 
 // ------------------------------------------------------------------ car catalogue
@@ -835,7 +835,7 @@ function tyreTex() {
   x.strokeStyle = '#111113'; x.lineWidth = 3; for (let u = 0; u < W; u += 18) { x.beginPath(); x.moveTo(u, Y(0.555)); x.lineTo(u + 8, Y(0.535)); x.moveTo(u + 4, Y(0.465)); x.lineTo(u + 12, Y(0.445)); x.stroke(); }
   const t = ctex(c); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
-function makeWheel(spec, rimMat, calMat, lod) {
+export function makeWheel(spec, rimMat, calMat, lod) {
   const S = spec.shape, st = spec.style; const R = S.wr, w = S.ww; const rimR = R * (st.rimFrac ?? (spec.id === 'pickup' ? 0.62 : 0.72)); const M = shared();
   const spin = new THREE.Group();
   // tire lathe (axis Y), then rotate to X

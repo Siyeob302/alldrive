@@ -1,6 +1,6 @@
 // ALL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
-const VERSION = 'alldrive-v35';
-const CORE = ['./', './index.html', './manifest.webmanifest', './main.js', './cars.js', './vehicles2.js', './maps.js', './physics.js', './audio.js', './util.js', './vehicles3.js', './vehicles4.js', './vehicles5.js', './tutorial.js', './fx.js', './cockpit.js', './rocket.js', './spacemaps.js', './walker.js', './net.js', './engine-worklet.js', './icon-192.png', './icon-512.png'];
+const VERSION = 'alldrive-v56';
+const CORE = ['./', './index.html', './manifest.webmanifest', './main.js?v=56', './cars.js?v=56', './vehicles2.js?v=56', './maps.js?v=56', './physics.js?v=56', './audio.js?v=56', './util.js?v=56', './vehicles3.js?v=56', './vehicles4.js?v=56', './vehicles5.js?v=56', './weird.js?v=56', './tutorial.js?v=56', './fx.js?v=56', './cockpit.js?v=56', './rocket.js?v=56', './spacemaps.js?v=56', './walker.js?v=56', './weapons.js?v=56', './net.js?v=56', './engine-worklet.js?v=56', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

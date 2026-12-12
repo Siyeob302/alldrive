@@ -1,12 +1,12 @@
 // ALL DRIVE — vehicles 5: the very big (cruise ship, container ship, jumbo jet, mining truck, double-decker, motorhome,
 // academy minibus) and the very small (kickboard, skateboard, golf cart, kids' car, drone, kayak) plus an aerobatic jet
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js';
+import { TEX, clamp, lerp } from './util.js?v=56';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js';
-import { buildRider, H } from './vehicles2.js';
-import { buildCockpit } from './cockpit.js';
-import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js?v=56';
+import { buildRider, H } from './vehicles2.js?v=56';
+import { buildCockpit } from './cockpit.js?v=56';
+import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js?v=56';
 const { loft, box, V, emissive, tireGeo, discGeo, finish, truckFront, rrShape } = H;
 
 // ------------------------------------------------------------------ geometry helpers
@@ -656,7 +656,7 @@ function buildAcademy(spec, opt) {
     x.strokeStyle = '#555'; x.lineWidth = 4; x.strokeRect(Math.min(X(pR(0.25)), X(pR(-0.95))), Yp(1.95), Math.abs(X(pR(-0.95)) - X(pR(0.25))), Yp(0.1) - Yp(1.95));
     // academy name, phone, 어린이 보호차량 on the back
     x.textAlign = 'center'; x.textBaseline = 'middle'; const big = 0.3 * h / HH; x.fillStyle = '#c8102e'; x.font = `900 ${big}px sans-serif`;
-    x.fillText('해피 영어학원', X(pL(-1.35)), Yp(0.78)); x.fillText('해피 영어학원', X(pR(-1.35)), Yp(0.78)); x.fillStyle = '#1b3a6b'; x.font = `800 ${big * 0.55}px sans-serif`; x.fillText('☎ 02-1234-5678', X(pL(-1.35)), Yp(0.45)); x.fillText('☎ 02-1234-5678', X(pR(-1.35)), Yp(0.45));
+    x.fillText('해피 영어학원', X(pL(-1.35)), Yp(0.78)); x.fillText('해피 영어학원', X(pR(-1.35)), Yp(0.78)); x.fillStyle = '#1b3a6b'; x.font = `800 ${big * 0.55}px sans-serif`; x.fillText('TEL 02-1234-5678', X(pL(-1.35)), Yp(0.45)); x.fillText('TEL 02-1234-5678', X(pR(-1.35)), Yp(0.45));
     x.fillStyle = '#111'; x.font = `900 ${big * 0.62}px sans-serif`; x.fillText('어린이 보호차량', X(pRear(0)), Yp(0.82)); x.font = `700 ${big * 0.42}px sans-serif`; x.fillText('어린이가 타고 있어요', X(pRear(0)), Yp(0.52)); });
   const wallM = physPaint(spec, opt, { clearcoat: 0.9, roughness: 0.25, map: T }); const [capG, wallG] = prismParts(prism(shape, Y0, HH, 6)); const capM = new THREE.Mesh(capG, paint); capM.castShadow = true; body.add(capM); const wm = new THREE.Mesh(wallG, wallM); wm.castShadow = true; body.add(wm);
   // front: short hood and raked windscreen

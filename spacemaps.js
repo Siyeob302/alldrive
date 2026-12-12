@@ -2,10 +2,10 @@
 // and two landable worlds: the cratered Moon and the dusty red Mars. Rockets fly between them (see rocket.js and main.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp, smooth, rng, Perlin, pix, tex, tnoise, normalFromHeight } from './util.js';
-import { Colliders } from './physics.js';
-import { SURF, parked } from './maps.js';
-import { buildRocket, ROCKETS } from './rocket.js';
+import { TEX, clamp, lerp, smooth, rng, Perlin, pix, tex, tnoise, normalFromHeight } from './util.js?v=56';
+import { Colliders } from './physics.js?v=56';
+import { SURF, parked } from './maps.js?v=56';
+import { buildRocket, ROCKETS } from './rocket.js?v=56';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -157,7 +157,7 @@ export function buildSpaceport(Q = {}) {
   const spurB = new THREE.CatmullRomCurve3([[-500, 1100], [-470, 700], [-430, 330]].map(([x, z]) => V(x, 0, z))).getSpacedPoints(60);
   const beach = new THREE.CatmullRomCurve3([[2350, -650], [2700, -1500], [2800, -2600]].map(([x, z]) => V(x, 0, z))).getSpacedPoints(80);
   const roads = [loop, entry, spurA, spurB, beach]; const rt = TEX.road('highway'); const rmat = std({ map: rt.map, normalMap: rt.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const rg = roads.map((p, i) => ribbon(p, i === 1 ? 18 : 12, 0.06, rt.len, terrH)); const roadMesh = new THREE.Mesh(mergeGeometries(rg), rmat); roadMesh.receiveShadow = true; G.add(roadMesh);
+  const rg = roads.map((p, i) => ribbon(p, i === 1 ? 24 : 17, 0.06, rt.len, terrH)); const roadMesh = new THREE.Mesh(mergeGeometries(rg), rmat); roadMesh.receiveShadow = true; G.add(roadMesh);
   const crawl = [V(-1100, 0, -690), V(-40, 0, -150)]; const cw = []; for (let i = 0; i <= 60; i++) cw.push(crawl[0].clone().lerp(crawl[1], i / 60)); const gv = TEX.gravel(); const gmat = std({ map: gv.map, color: 0xd8cfc0, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const off = (pts, o) => { const dx = pts[pts.length - 1].x - pts[0].x, dz = pts[pts.length - 1].z - pts[0].z, L = Math.hypot(dx, dz); return pts.map(p => V(p.x - dz / L * o, 0, p.z + dx / L * o)); };
   const crawlMesh = new THREE.Mesh(mergeGeometries([ribbon(off(cw, 13), 12, 0.05, 20, terrH), ribbon(off(cw, -13), 12, 0.05, 20, terrH)]), gmat); crawlMesh.receiveShadow = true; G.add(crawlMesh);
@@ -291,7 +291,7 @@ export function buildSpace() {
     { id: 'mars', name: '화성', c: V(-70000, 22000, -60000), r: RE * 0.532, cap: 900, tex: marsTex(), atmo: 0xffa070, dw: true },
     { id: 'venus', name: '금성', c: V(60000, 9000, -70000), r: RE * 0.949, cap: 1200, tex: bandTex(51, [[226, 196, 140], [246, 228, 178], [212, 172, 108], [238, 214, 160]], { freq: 4, turb: 0.9 }), atmo: 0xffd890, dw: true },
     { id: 'mercury', name: '수성', c: V(230000, 20000, 160000), r: RE * 0.383, cap: 700, tex: tintTex(moonTex(true), [0.86, 0.74, 0.62]), dw: true },
-    { id: 'sun', name: '태양', c: V(2600000, 550000, 1000000), r: RE * 109.2, cap: 14000, sun: true },
+    { id: 'sun', name: '태양', c: V(1144000, 242000, 440000), r: RE * 109.2, cap: 14000, sun: true }, // true size, and close: it fills a huge part of the sky
     { id: 'jupiter', name: '목성', c: V(-400000, 90000, -380000), r: RE * 11.21, cap: 3200, tex: bandTex(61, [[198, 166, 128], [236, 222, 198], [168, 118, 84], [226, 200, 160], [150, 102, 72]], { freq: 15, turb: 0.55, spot: [-0.38, 1.1, 0.34, 0.11] }), atmo: 0xffe2b0, dw: true },
     { id: 'saturn', name: '토성', c: V(-60000, 160000, -820000), r: RE * 9.45, cap: 3000, tex: bandTex(71, [[226, 206, 160], [242, 230, 194], [206, 182, 132], [234, 216, 172]], { freq: 19, turb: 0.2 }), rings: true, atmo: 0xffeac8, dw: true },
     { id: 'asteroid', name: '소행성', c: V(-110000, 6000, -95000), r: 560, cap: 280, tex: tintTex(moonTex(true), [0.62, 0.6, 0.58]), lumpy: true, dw: true },
@@ -301,7 +301,7 @@ export function buildSpace() {
   const band = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.MeshBasicMaterial({ map: milkyTex(), side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false })); band.rotation.set(0.6, 0.3, 0.9); band.renderOrder = -100; sky.add(band);
   const stars = starfield(6500, 950, 12); stars.renderOrder = -99; sky.add(stars);
   for (const p of P) { const g = new THREE.Group(); G.add(g); p.g = g;
-    if (p.sun) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), sunMat()); g.add(m); p.mesh = m; const cor = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,244,214,1)', 'rgba(255,150,40,.32)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); cor.scale.setScalar(3.6); g.add(cor); p.cor = cor; continue; }
+    if (p.sun) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), sunMat()); g.add(m); p.mesh = m; const cor = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,244,214,1)', 'rgba(255,150,40,.32)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false })); cor.scale.setScalar(2.7); g.add(cor); p.cor = cor; continue; }
     if (p.station) { const m = stationModel(); g.add(m); p.mesh = m; p.model = true; g.quaternion.setFromUnitVectors(V(0, 1, 0), p.c.clone().sub(P[0].c).normalize()); continue; } // deck faces away from the Earth, like on the station map
     const m = new THREE.Mesh(p.lumpy ? lumpyGeo(9) : new THREE.SphereGeometry(1, 96, 64), std({ map: p.tex, roughness: 0.95, metalness: 0, depthWrite: !!p.dw, fog: false })); g.add(m); p.mesh = m;
     if (p.clouds) { const cl = new THREE.Mesh(new THREE.SphereGeometry(1.006, 96, 64), std({ map: cloudTex(), transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, roughness: 1, fog: false })); g.add(cl); p.cl = cl; }
@@ -355,7 +355,7 @@ export function buildPlanet(kind) {
   const craters = []; for (let i = 0; i < T.cr; i++) { const R = 18 + Math.pow(r(), 2.4) * 420 * (T.crK || 1); const a = r() * 6.28, d = 170 + r() * 3200; craters.push([Math.cos(a) * d, Math.sin(a) * d, R]); }
   const crat = (x, z) => { let h = 0; for (const [cx, cz, R] of craters) { const d = Math.hypot(x - cx, z - cz) / R; if (d < 1.6) h += d < 1 ? -0.22 * R * (1 - d * d) + 0.07 * R * Math.pow(d, 6) : 0.07 * R * Math.exp(-(((d - 1) / 0.22) ** 2)); } return h; };
   const raw = { craters: (x, z) => 22 * pn.fbm(x / 900, z / 900, 5) + 3 * pn.fbm(x / 90, z / 90, 3) + crat(x, z),
-    mars: (x, z) => 60 * pn.ridge(x / 2200, z / 2200, 5) + 10 * pn.fbm(x / 300, z / 300, 4) + 2.2 * Math.sin(x / 38 + pn.noise(x / 200, z / 200) * 4) * smooth(400, 900, Math.hypot(x - 900, z + 700)) + crat(x, z),
+    mars: (x, z) => 60 * pn.ridge(x / 2200, z / 2200, 3) + 10 * pn.fbm(x / 300, z / 300, 3) /* broad ridges, no small sharp creases that throw cars into the air */ + 2.2 * Math.sin(x / 38 + pn.noise(x / 200, z / 200) * 4) * smooth(400, 900, Math.hypot(x - 900, z + 700)) + crat(x, z),
     volcanic: (x, z) => { const d1 = Math.hypot(x - 1700, z + 1200), d2 = Math.hypot(x + 2000, z - 1500); return 30 * pn.fbm(x / 1500, z / 1500, 4) + 6 * pn.fbm(x / 160, z / 160, 3) + 360 * Math.exp(-((d1 / 1150) ** 2)) - 140 * Math.exp(-((d1 / 240) ** 2)) + 220 * Math.exp(-((d2 / 900) ** 2)) - 80 * Math.exp(-((d2 / 180) ** 2)); },
     deck: (x, z) => (Math.hypot(x, z) < 950 ? 0 : -460),
     ice: (x, z) => 48 * pn.ridge(x / 1300, z / 1300, 5) + 9 * pn.fbm(x / 140, z / 140, 3) - 18 * smooth(0.035, 0, Math.abs(pn.noise(x / 700 + 3, z / 700))) + crat(x, z),
@@ -374,7 +374,8 @@ export function buildPlanet(kind) {
   if (T.glow) { tm.emissiveMap = crackTex(seed); tm.emissive = new THREE.Color(T.glow[0]); tm.emissiveIntensity = T.glow[1]; tm.emissiveMap.repeat.set(1, 1); }
   let terrH;
   if (T.ter === 'deck') terrH = raw; else { const Tg = gridTerrain(7000, 300, hfn, colFn, tm); G.add(Tg.mesh); terrH = Tg.terrH; }
-  map.height = terrH; const surf = { grey: SURF.gravel, mars: SURF.dirt, basalt: SURF.gravel, ice: SURF.snow, dark: SURF.gravel, crust: SURF.gravel }[T.rg] || SURF.gravel; map.surface = T.ter === 'deck' ? () => SURF.concrete : () => surf;
+  map.height = terrH; const packed = { grip: 0.86, roll: 0.03, type: 'gravel', rough: 0.01 }, redDust = { grip: 0.86, roll: 0.035, type: 'dirt', rough: 0.01 }, iceSheet = { grip: 0.62, roll: 0.025, type: 'snow', rough: 0.006 }; // packed ground: you can really drive on these worlds
+  const surf = { grey: packed, mars: redDust, basalt: packed, ice: iceSheet, dark: packed, crust: packed }[T.rg] || packed; map.surface = T.ter === 'deck' ? () => SURF.concrete : () => surf;
   const B = new Batch(); const M = { steel: std({ color: 0xa7adb4, metalness: 0.8, roughness: 0.35 }), gold: std({ color: 0xd8a63a, metalness: 0.9, roughness: 0.3 }), white: std({ color: 0xeeeeea, roughness: 0.5 }), dark: std({ color: 0x24262a, roughness: 0.6, metalness: 0.4 }), panel: std({ color: 0x1c2a4a, metalness: 0.6, roughness: 0.3 }), lamp: std({ color: 0x222222, emissive: 0x66ccff, emissiveIntensity: 2 }), glass: std({ color: 0x9fd6ff, metalness: 0.3, roughness: 0.1, transparent: true, opacity: 0.55 }) };
   const gh = T.ter === 'deck' ? 0 : terrH(0, 0); const rx = (x, z) => terrH(x, z);
   // landing pad with a ring of lights
