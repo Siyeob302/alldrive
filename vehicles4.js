@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js?v=56';
-import { shared, rod, canvasScreen, flattenByMaterial, HOOK } from './cars.js?v=56';
-import { buildRider, H } from './vehicles2.js?v=56';
+import { TEX, clamp, lerp } from './util.js?v=57';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK } from './cars.js?v=57';
+import { buildRider, H } from './vehicles2.js?v=57';
 const { loft, box, tube, V, emissive, tireGeo, discGeo, finish } = H;
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const physPaint = (spec, opt, o = {}) => new THREE.MeshPhysicalMaterial({ color: new THREE.Color(opt.paint || spec.paints[0]), metalness: spec.metal ?? 0.3, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.08, ...o });

@@ -628,7 +628,7 @@ button{min-width:0}
     const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'vehicles5.js', 'weird.js', 'net.js', 'tutorial.js', 'fx.js', 'cockpit.js', 'rocket.js', 'spacemaps.js', 'walker.js', 'weapons.js', 'engine-worklet.js'];
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { }
     try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { }
-    await Promise.all([location.href, ...files.map(f => new URL(f + '?v=56', base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
+    await Promise.all([location.href, ...files.map(f => new URL(f + '?v=57', base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
     location.reload();
   };
   const help = () => { const p = document.querySelector('#boot p'); if (!p) return; p.innerHTML = '불러오지 못했어요. 인터넷 연결을 확인하고 <button id="bootFix" style="margin-left:4px;padding:6px 12px;border-radius:10px;border:0;background:#ff3b2f;color:#fff;font-weight:700">다시 불러오기</button>'; document.getElementById('bootFix').onclick = () => { p.textContent = '다시 불러오는 중…'; fix(); }; };
@@ -636,7 +636,7 @@ button{min-width:0}
   setTimeout(() => { if (booted()) sessionStorage.removeItem('rd-heal'); else help(); }, 30000);
 })();
 </script>
-<script type="module" src="./main.js?v=56"></script>
+<script type="module" src="./main.js?v=57"></script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));</script>
 <div id="roulette" class="hidden"><div class="rl-card glass"><h3 id="rlTitle">경찰 뽑는 중…</h3><div class="rl-chips" id="rlChips"></div><p id="rlRes"></p></div></div>
 <div id="flash"></div><div id="fade"></div><div id="spaceMarks"></div><div id="unlockNote" role="status" aria-live="polite"></div><div id="redFlash"></div><div id="altWarn" class="hidden"><b>비상! 비상!</b> 너무 높아요 · 내려가세요</div>

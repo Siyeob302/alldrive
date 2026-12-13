@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp, smooth } from './util.js?v=56';
+import { TEX, clamp, lerp, smooth } from './util.js?v=57';
 export const HOOK = {}; // filled by vehicles2.js (seated driver builder)
 
 // ------------------------------------------------------------------ car catalogue

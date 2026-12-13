@@ -1,6 +1,6 @@
 // Vehicle functions: one button per vehicle — hazard lights, siren, digging, dumping, pouring, forks, jumping, searchlight, smoke, photo, music
 import * as THREE from 'three';
-import { weirdFx, makeWeird } from './weird.js?v=56';
+import { weirdFx, makeWeird } from './weird.js?v=57';
 
 export function fxOf(sp) {
   if (!sp) return null; const id = sp.id, k = sp.kind;

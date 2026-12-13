@@ -3,10 +3,10 @@
 // physics with gimballed thrust, auto-stabilisation, landing / crash, and a chase camera that keeps the whole rocket in view.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, smooth, rng } from './util.js?v=56';
-import { Plane } from './physics.js?v=56';
-import { interStub } from './vehicles4.js?v=56';
-import { buildCockpit } from './cockpit.js?v=56';
+import { clamp, lerp, smooth, rng } from './util.js?v=57';
+import { Plane } from './physics.js?v=57';
+import { interStub } from './vehicles4.js?v=57';
+import { buildCockpit } from './cockpit.js?v=57';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const G0 = 9.81;

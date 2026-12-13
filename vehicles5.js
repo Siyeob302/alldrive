@@ -1,12 +1,12 @@
 // ALL DRIVE — vehicles 5: the very big (cruise ship, container ship, jumbo jet, mining truck, double-decker, motorhome,
 // academy minibus) and the very small (kickboard, skateboard, golf cart, kids' car, drone, kayak) plus an aerobatic jet
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js?v=56';
+import { TEX, clamp, lerp } from './util.js?v=57';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js?v=56';
-import { buildRider, H } from './vehicles2.js?v=56';
-import { buildCockpit } from './cockpit.js?v=56';
-import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js?v=56';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js?v=57';
+import { buildRider, H } from './vehicles2.js?v=57';
+import { buildCockpit } from './cockpit.js?v=57';
+import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js?v=57';
 const { loft, box, V, emissive, tireGeo, discGeo, finish, truckFront, rrShape } = H;
 
 // ------------------------------------------------------------------ geometry helpers

@@ -1,4 +1,4 @@
-import { clamp, lerp } from './util.js?v=56';
+import { clamp, lerp } from './util.js?v=57';
 
 // Engine sound: a periodic wave holding one full 4-stroke cycle (all cylinder firings, with the
 // engine's own irregularities) runs at rpm/120 Hz, then passes through fixed "exhaust" formants.
@@ -47,7 +47,7 @@ export class AudioFX {
     // realistic engine: AudioWorklet (falls back to the periodic-wave engine if it cannot load)
     this.wk = false;
     try {
-      if (c.audioWorklet) c.audioWorklet.addModule(new URL('./engine-worklet.js?v=56', import.meta.url).href).then(() => {
+      if (c.audioWorklet) c.audioWorklet.addModule(new URL('./engine-worklet.js?v=57', import.meta.url).href).then(() => {
         this.wk = true; const e = this.eng; if (e && e.osc && this.spec) this.setCar(this.spec, true);
       }).catch(() => { this.wk = false; });
     } catch (_) { this.wk = false; }

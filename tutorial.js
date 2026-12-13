@@ -2,7 +2,7 @@
 // Basics first (gas, steering, brake, reverse, camera), then techniques (drift, spin, jump, loop, parking).
 // Made forgiving: a speed limit while learning, big targets, and no restart when you overshoot - just come back.
 import * as THREE from 'three';
-import { Vehicle } from './physics.js?v=56';
+import { Vehicle } from './physics.js?v=57';
 
 // same flags as the practice pad's glow materials, so these reuse shader programs compiled at load (no hitch when a marker appears)
 const glowMat = (c, o = 0.85) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });

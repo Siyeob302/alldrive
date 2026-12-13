@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, Perlin, rng, clamp, lerp, smooth, tex, cv, tnoise } from './util.js?v=56';
-import { Colliders } from './physics.js?v=56';
-import { CARS, buildCar, bakeStatic } from './cars.js?v=56';
+import { TEX, Perlin, rng, clamp, lerp, smooth, tex, cv, tnoise } from './util.js?v=57';
+import { Colliders } from './physics.js?v=57';
+import { CARS, buildCar, bakeStatic } from './cars.js?v=57';
 
 export const SURF = {
   asphalt: { grip: 1, roll: 0.012, type: 'asphalt', rough: 0 },

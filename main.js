@@ -4,24 +4,24 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { deformStatic } from './cars.js?v=56';
-import { CARS, buildCar } from './cars.js?v=56';
-import { MAPS, buildMap, resetProps, SURF, crowdCheer } from './maps.js?v=56';
-import { ROCKETS, buildRocket, Rocket, rocketCamera, rocketFx } from './rocket.js?v=56';
-import { TANKS, buildTank, makeWeapons } from './weapons.js?v=56';
-import { buildSpaceport, buildSpace, buildPlanet, buildStation, WORLD_IDS, worldName } from './spacemaps.js?v=56';
-import { WALKERS, buildWalker, Walker, walkerCamera } from './walker.js?v=56';
-import { makeTutorial } from './tutorial.js?v=56';
-import { makeFx, fxOf, fx2Of, blinkOf } from './fx.js?v=56';
-import { Vehicle, Heli, Plane, Boat, Sub, updateProps, setGravity } from './physics.js?v=56';
-import { EXTRA, buildExtraVehicle } from './vehicles2.js?v=56';
-import { EXTRA2, buildExtra3 } from './vehicles3.js?v=56';
-import { EXTRA3, buildExtra4 } from './vehicles4.js?v=56';
-import { EXTRA5, buildExtra5 } from './vehicles5.js?v=56';
-import { WEIRD_CARS, buildWeird, resetWeird } from './weird.js?v=56';
-import { AudioFX } from './audio.js?v=56';
-import { net, preloadNet } from './net.js?v=56';
-import { TEX, clamp, lerp, smooth, setAniso } from './util.js?v=56';
+import { deformStatic } from './cars.js?v=57';
+import { CARS, buildCar } from './cars.js?v=57';
+import { MAPS, buildMap, resetProps, SURF, crowdCheer } from './maps.js?v=57';
+import { ROCKETS, buildRocket, Rocket, rocketCamera, rocketFx } from './rocket.js?v=57';
+import { TANKS, buildTank, makeWeapons } from './weapons.js?v=57';
+import { buildSpaceport, buildSpace, buildPlanet, buildStation, WORLD_IDS, worldName } from './spacemaps.js?v=57';
+import { WALKERS, buildWalker, Walker, walkerCamera } from './walker.js?v=57';
+import { makeTutorial } from './tutorial.js?v=57';
+import { makeFx, fxOf, fx2Of, blinkOf } from './fx.js?v=57';
+import { Vehicle, Heli, Plane, Boat, Sub, updateProps, setGravity } from './physics.js?v=57';
+import { EXTRA, buildExtraVehicle } from './vehicles2.js?v=57';
+import { EXTRA2, buildExtra3 } from './vehicles3.js?v=57';
+import { EXTRA3, buildExtra4 } from './vehicles4.js?v=57';
+import { EXTRA5, buildExtra5 } from './vehicles5.js?v=57';
+import { WEIRD_CARS, buildWeird, resetWeird } from './weird.js?v=57';
+import { AudioFX } from './audio.js?v=57';
+import { net, preloadNet } from './net.js?v=57';
+import { TEX, clamp, lerp, smooth, setAniso } from './util.js?v=57';
 // film look: a gentle S-curve, a touch more colour, cool shadows and warm highlights, folded into the ACES tone mapper (no extra render pass)
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 ACESFilmicToneMapping( vec3 color ) {', 'vec3 ACESFilmicToneMapping0( vec3 color ) {') + `
 vec3 ACESFilmicToneMapping( vec3 color ) {
@@ -646,6 +646,7 @@ const CAM_H = { building: 40, tree: 10, pole: 8, rock: 2.5, wall: 1.3, concrete:
 function camClip(px, pz, cp) {
   const dx = cp.x - px, dz = cp.z - pz; const len = Math.hypot(dx, dz); if (len < 0.5) return Infinity; let tHit = 1; const M = 0.35;
   for (const c of W.map.colliders.query(px + dx / 2, pz + dz / 2, len / 2 + 2, camQ)) {
+    if (c.noCam) continue; // the brick car's walls fade instead of pulling the camera in
     const top = c.h ?? CAM_H[c.kind] ?? 3; if (top < cp.y - 0.15) continue; let t = 1;
     if (c.t === 'b') { const u0 = (px - c.x) * c.c + (pz - c.z) * c.s, v0 = -(px - c.x) * c.s + (pz - c.z) * c.c, du = dx * c.c + dz * c.s, dv = -dx * c.s + dz * c.c; const ex = c.hx + M, ez = c.hz + M;
       if (Math.abs(u0) < ex && Math.abs(v0) < ez) continue; let t0 = 0, t1 = 1; let ok = true;
