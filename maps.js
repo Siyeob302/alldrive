@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, Perlin, rng, clamp, lerp, smooth, tex, cv, tnoise } from './util.js?v=57';
-import { Colliders } from './physics.js?v=57';
-import { CARS, buildCar, bakeStatic } from './cars.js?v=57';
+import { TEX, Perlin, rng, clamp, lerp, smooth, tex, cv, tnoise } from './util.js?v=63';
+import { Colliders } from './physics.js?v=63';
+import { CARS, buildCar, bakeStatic } from './cars.js?v=63';
 
 export const SURF = {
   asphalt: { grip: 1, roll: 0.012, type: 'asphalt', rough: 0 },
@@ -691,7 +691,7 @@ function buildAirport(Q) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), gm); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; G.add(ground); gm.map.repeat.set(1100, 1100); gm.normalMap.repeat.set(1100, 1100);
   const rects = []; const flat = (w, l, x, z, mat, rot = 0, y = 0.02, vLen = 0) => { const g = new THREE.PlaneGeometry(w, l); g.rotateX(-Math.PI / 2); if (vLen) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * l / vLen); } if (rot) g.rotateY(rot); g.translate(x, y, z); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; G.add(m); return m; };
   const rw = TEX.road('runway'); const rwm = std({ map: rw.map, normalMap: rw.normalMap, normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  flat(45, 2400, 0, 0, rwm, 0, 0.02, rw.len); rects.push([-22.5, -1200, 22.5, 1200]);
+  flat(45, 2400, 0, 0, rwm, 0, 0.02, rw.len); rects.push([-22.5, -1200, 22.5, 1200]); map.runways = [{ x: 0, z0: -1200, z1: 1200 }]; // for the planes' 착륙 모드
   const tx = TEX.road('taxi'); const txm = std({ map: tx.map, normalMap: tx.normalMap, normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   flat(23, 2200, -180, 0, txm, 0, 0.02, tx.len); rects.push([-191.5, -1100, -168.5, 1100]);
   for (const z of [-1090, -400, 300, 1000]) { flat(23, 158, -101, z, txm, Math.PI / 2, 0.021, tx.len); rects.push([-180, z - 11.5, -22, z + 11.5]); }

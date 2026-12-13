@@ -1,6 +1,6 @@
 // Vehicle functions: one button per vehicle — hazard lights, siren, digging, dumping, pouring, forks, jumping, searchlight, smoke, photo, music
 import * as THREE from 'three';
-import { weirdFx, makeWeird } from './weird.js?v=57';
+import { weirdFx, makeWeird } from './weird.js?v=63';
 
 export function fxOf(sp) {
   if (!sp) return null; const id = sp.id, k = sp.kind;
@@ -22,10 +22,10 @@ export function fxOf(sp) {
   return null; // ordinary road vehicles: the left/right turn signals (blinkOf) are their buttons
 }
 // a second button for vehicles with two jobs: the fire engine's siren and its ladder
-export function fx2Of(sp) { return sp && sp.id === 'firetruck' ? { t: 'ladder', l: '사다리 올리기', l2: '사다리 내리기' } : null; }
+export function fx2Of(sp) { if (!sp) return null; if (sp.id === 'firetruck') return { t: 'ladder', l: '사다리 올리기', l2: '사다리 내리기' }; if (sp.kind === 'plane' && !sp.vS && !sp.rocket) return { t: 'land', l: '자동 착륙', l2: '착륙 취소' }; return null; } // planes: 착륙 모드
 // left/right turn signals for anything with lamps that drives on roads
 export function blinkOf(sp) {
-  if (!sp || sp.rocket || sp.walk || sp.tank || sp.cat === '공공') return false; const k = sp.kind, id = sp.id; /* public-service vehicles (taxi, police, ambulance, buses, fire engine, garbage truck): no turn-signal buttons */
+  if (!sp || sp.rocket || sp.walk || sp.tank || sp.cat === '공공' || sp.cat === '이상한') return false; const k = sp.kind, id = sp.id; /* public-service vehicles (taxi, police, ambulance, buses, fire engine, garbage truck): no turn-signal buttons */
   if (k === 'bicycle' || k === 'heli' || k === 'plane' || k === 'boat' || k === 'sub') return false;
   return !['skate', 'kickboard', 'kayak', 'drone'].includes(id);
 }
@@ -124,12 +124,13 @@ export function makeFx(ctx) { // ctx: { W, audio, getHeight(x,z), getWater(x,z) 
       if (f.w) { const r = WD.press(car, veh, f); car.fxOn = WD.isOn(car, f); return r; }
       if (f.t === 'siren') { W.siren = !W.siren; return W.siren; }
       if (f.t === 'ladder') { car.ladderUp = !car.ladderUp; audio.clack && audio.clack(0.5); return car.ladderUp; }
+      if (f.t === 'land') { if (!veh || !veh.startAutoLand) return false; if (veh.autoLand) { veh.stopAutoLand(); audio.clack && audio.clack(0.5); return false; } const ok = veh.startAutoLand(W.map); if (ok) audio.chime && audio.chime(); return ok; }
       if (f.t === 'dig' || f.t === 'dump' || f.t === 'lift' || f.t === 'pour') { car.dumpUp = !car.dumpUp; return car.dumpUp; }
       if (f.t === 'jump') { if (!veh || veh.airborne || veh.loop || (s.jt && performance.now() - s.jt < 650)) return false; s.jt = performance.now(); const hop = car.spec.id === 'skate' ? 3.7 : car.spec.kind === 'bicycle' ? 3.3 : 3.2; veh.vy = Math.max(veh.vy || 0, hop); veh.y += 0.04; car.ollie = 0.55; audio.clack && audio.clack(1); return false; }
       if (f.t === 'photo') { const el = document.getElementById('flash'); if (el) { el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); } audio.shutter && audio.shutter(); return false; }
       car.fxOn = !car.fxOn; if (f.t === 'music') { s.music = car.fxOn; audio.jingle(car.fxOn); } return car.fxOn;
     },
-    isOn(car, f) { if (!car || !f) return false; if (f.w) return WD.isOn(car, f); if (f.t === 'siren') return !!W.siren; if (f.t === 'ladder') return !!car.ladderUp; if (f.t === 'dig' || f.t === 'dump' || f.t === 'lift' || f.t === 'pour') return !!car.dumpUp; return !!car.fxOn; },
+    isOn(car, f) { if (!car || !f) return false; if (f.w) return WD.isOn(car, f); if (f.t === 'siren') return !!W.siren; if (f.t === 'ladder') return !!car.ladderUp; if (f.t === 'land') return !!(W.veh && W.veh.autoLand && W.car === car); if (f.t === 'dig' || f.t === 'dump' || f.t === 'lift' || f.t === 'pour') return !!car.dumpUp; return !!car.fxOn; },
     // every frame, for the local car and every friend's car
     tickCar(car, dt, local, f) {
       if (!car || !f) return; if (f.w) { WD.tick(car, dt, local); if (local) car.fxOn = WD.isOn(car, f); return; } const s = st(car); if (local) s.local = true; const now = performance.now() / 1000; const body = car.body || car.root;
@@ -162,6 +163,6 @@ export function makeFx(ctx) { // ctx: { W, audio, getHeight(x,z), getWater(x,z) 
       s.haz.visible = true; for (const c of s.haz.children) c.visible = on && c.userData.side === b;
       if (local && b) { audio.tick(on); ctx.onBlink && ctx.onBlink(b, on); } else if (local) ctx.onBlink && ctx.onBlink(0, false);
     },
-    tick(dt) { stepPool(dirt, dt, 'dirt'); stepPiles(dt); },
+    tick(dt) { stepPool(dirt, dt, 'dirt'); stepPiles(dt); WD.tickAll(dt); },
   };
 }

@@ -2,9 +2,9 @@
 // and what they do to the world: explosions with a boom, craters dug into the ground, holes punched in walls, and buildings
 // that collapse into rubble after enough hits.
 import * as THREE from 'three';
-import { clamp, lerp } from './util.js?v=57';
-import { physPaint, interStub, rearLights, truckAnim, rbox } from './vehicles4.js?v=57';
-import { buildRider, H } from './vehicles2.js?v=57';
+import { clamp, lerp } from './util.js?v=63';
+import { physPaint, interStub, rearLights, truckAnim, rbox } from './vehicles4.js?v=63';
+import { buildRider, H } from './vehicles2.js?v=63';
 const { box, V, emissive, finish } = H;
 const std = (o) => new THREE.MeshStandardMaterial(o);
 

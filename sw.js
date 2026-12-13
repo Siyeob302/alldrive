@@ -1,6 +1,6 @@
 // ALL DRIVE service worker: lets Chrome install the game as an app and run it offline after the first play.
-const VERSION = 'alldrive-v57';
-const CORE = ['./', './index.html', './manifest.webmanifest', './main.js?v=57', './cars.js?v=57', './vehicles2.js?v=57', './maps.js?v=57', './physics.js?v=57', './audio.js?v=57', './util.js?v=57', './vehicles3.js?v=57', './vehicles4.js?v=57', './vehicles5.js?v=57', './weird.js?v=57', './tutorial.js?v=57', './fx.js?v=57', './cockpit.js?v=57', './rocket.js?v=57', './spacemaps.js?v=57', './walker.js?v=57', './weapons.js?v=57', './net.js?v=57', './engine-worklet.js?v=57', './icon-192.png', './icon-512.png'];
+const VERSION = 'alldrive-v63';
+const CORE = ['./', './index.html', './manifest.webmanifest', './main.js?v=63', './cars.js?v=63', './vehicles2.js?v=63', './maps.js?v=63', './physics.js?v=63', './audio.js?v=63', './util.js?v=63', './vehicles3.js?v=63', './vehicles4.js?v=63', './vehicles5.js?v=63', './weird.js?v=63', './voice.js?v=63', './tutorial.js?v=63', './fx.js?v=63', './cockpit.js?v=63', './rocket.js?v=63', './spacemaps.js?v=63', './walker.js?v=63', './weapons.js?v=63', './net.js?v=63', './engine-worklet.js?v=63', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

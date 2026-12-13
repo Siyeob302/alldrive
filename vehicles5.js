@@ -1,12 +1,12 @@
 // ALL DRIVE — vehicles 5: the very big (cruise ship, container ship, jumbo jet, mining truck, double-decker, motorhome,
 // academy minibus) and the very small (kickboard, skateboard, golf cart, kids' car, drone, kayak) plus an aerobatic jet
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js?v=57';
+import { TEX, clamp, lerp } from './util.js?v=63';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js?v=57';
-import { buildRider, H } from './vehicles2.js?v=57';
-import { buildCockpit } from './cockpit.js?v=57';
-import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js?v=57';
+import { shared, rod, canvasScreen, flattenByMaterial, HOOK, curve1D } from './cars.js?v=63';
+import { buildRider, H } from './vehicles2.js?v=63';
+import { buildCockpit } from './cockpit.js?v=63';
+import { std, physPaint, glassM, interStub, canvasTex, LIGHT, truckWheels, spinWheels, rearLights, truckAnim, rbox, boatAnim } from './vehicles4.js?v=63';
 const { loft, box, V, emissive, tireGeo, discGeo, finish, truckFront, rrShape } = H;
 
 // ------------------------------------------------------------------ geometry helpers
@@ -111,8 +111,8 @@ export const EXTRA5 = [
     thrust: 1600000, ship: true, turn: 0.1, waveK: 0.1, sound: { type: 'diesel', cyl: 8, rough: 0.55, formant: 0.16, turbo: 0.25, pops: 0, sc: 0 }, paints: ['#1d3f7a', '#8c1d22', '#1f5a3a', '#26282c'], metal: 0.15,
     shape: { L: 112, W: 17.4, wr: 5.2, ww: 0.1, zf: 34, zr: -34, track: 14, clear: 0, H: 30 }, float: [0, 0], draft: 4.6, style: { hlY: 10, tlY: 10 }, inter: { accent: 0x40c8ff },
     icon: SVG('<path d="M2 21h56l-5 8H7z"/><path d="M6 20v-5h7v5zM14 20v-8h7v8zM22 20v-6h7v6zM30 20v-8h7v8z" opacity=".75"/><path d="M42 20V7h9v13z"/>') },
-  { id: 'jumbo', v5: true, cat: '하늘', tags: ['초대형'], maps: ['airport', 'practice', 'desert'], kind: 'plane', badge: 'A', name: '스카이 점보', cls: '초대형 여객기', engine: '터보팬 엔진 4기', hp: 0, torque: 0, mass: 120000, drive: '터보팬', top: 900, z100: '—',
-    desc: '날개 길이 56m, 엔진 4개의 대형 여객기. 긴 활주로가 필요해서 국제공항·연습장·사막에서만 출발', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 3, curve: 'na',
+  { id: 'jumbo', v5: true, cat: '하늘', tags: ['초대형'], maps: ['airport'], kind: 'plane', badge: 'A', name: '스카이 점보', cls: '초대형 여객기', engine: '터보팬 엔진 4기', hp: 0, torque: 0, mass: 120000, drive: '터보팬', top: 900, z100: '—',
+    desc: '날개 길이 56m, 엔진 4개의 대형 여객기. 긴 활주로가 필요해서 국제공항에서만 출발', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 3, curve: 'na',
     wing: 540, thrust: 430000, vmax: 200, agility: 0.42, vauth: 55, collK: 4, wheelR: 0.62, sound: { type: 'turbine' }, paints: ['#f4f4f4', '#1b3a6b', '#c8102e', '#e8b400', '#2e7d32'], metal: 0.25,
     shape: { L: 58, W: 56, wr: 0.62, ww: 0.4, zf: 22, zr: 0, track: 11, clear: 0.6, H: 18.5 }, cam: [74, 15], style: { hlY: 4, tlY: 10 }, inter: { accent: 0x40c8ff },
     icon: SVG('<path d="M4 17c0-2 3-3 7-3h37c4 0 8 1.5 8 3s-4 3-8 3H11c-4 0-7-1-7-3z"/><path d="M22 15l8-12h5l-3 12zM22 19l8 12h5l-3-12zM6 15L3 6h4l5 9z"/>') },
@@ -361,6 +361,20 @@ function gearLeg(x, z, top, R, axles, track, M, metal) { const g = new THREE.Gro
 function livery(w, h, draw) { const t = canvasTex(w, h, draw); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; }
 
 // ------------------------------------------------------------------ JUMBO JET (four-engine wide-body)
+// the Korean flag drawn to the official construction (3:2, taegeuk = half the height, trigrams on the diagonals), with 대한민국 below
+let TGK = null;
+function taegukgiTex() { if (TGK) return TGK; const c = document.createElement('canvas'); c.width = 520; c.height = 450; const g = c.getContext('2d');
+  const fx = 20, fy = 12, W = 480, H = 320, cx = fx + W / 2, cy = fy + H / 2, D = H / 2, r = D / 2, th = Math.atan2(H, W);
+  g.fillStyle = '#ffffff'; g.fillRect(fx, fy, W, H); g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 3; g.strokeRect(fx, fy, W, H);
+  g.fillStyle = '#0047a0'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  const ux = Math.cos(th), uy = Math.sin(th); g.fillStyle = '#cd2e3a'; g.beginPath(); g.arc(cx, cy, r, th + Math.PI, th + Math.PI * 2, false);
+  g.arc(cx + ux * r / 2, cy + uy * r / 2, r / 2, th, th - Math.PI, true); g.arc(cx - ux * r / 2, cy - uy * r / 2, r / 2, th, th + Math.PI, false); g.closePath(); g.fill();
+  const L = D / 2, t = D / 12, gap = D / 24, dist = r + D / 4 + D / 6; g.fillStyle = '#000000';
+  const tri = (ang, pat) => { g.save(); g.translate(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist); g.rotate(ang);
+    pat.forEach((solid, k) => { const x = -D / 6 + k * (t + gap); if (solid) g.fillRect(x, -L / 2, t, L); else { g.fillRect(x, -L / 2, t, L / 2 - gap / 2); g.fillRect(x, gap / 2, t, L / 2 - gap / 2); } }); g.restore(); };
+  tri(th + Math.PI, [1, 1, 1]); tri(th, [0, 0, 0]); tri(-th, [0, 1, 0]); tri(Math.PI - th, [1, 0, 1]); // 건 upper-left, 곤 lower-right, 감 upper-right, 이 lower-left
+  g.fillStyle = '#1b2a4a'; g.font = '800 62px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('대한민국', cx, 396);
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return (TGK = tx); }
 function buildJumbo(spec, opt) {
   const M = shared(); const root = new THREE.Group(), body = new THREE.Group(); root.add(body); const paint = physPaint(spec, opt, { clearcoat: 0.9, roughness: 0.25, metalness: 0.15 });
   const metal = std({ color: 0xb8bcc2, metalness: 0.85, roughness: 0.3 }), wingM = std({ color: 0xc9cdd2, metalness: 0.35, roughness: 0.38 }), lampGroups = [];
@@ -382,6 +396,9 @@ function buildJumbo(spec, opt) {
     // panel lines and a grey belly
     x.fillStyle = 'rgba(0,0,0,.05)'; for (let z = -24; z < 28; z += 2.6) x.fillRect(X(z), 0, 1.5, h); x.fillStyle = '#d9dcdf'; x.fillRect(0, Y(0.1), w, h - Y(0.1)); x.fillRect(0, 0, w, Y(0.9)); });
   const skin = std({ map: skinT, roughness: 0.3, metalness: 0.1 }); const fm = new THREE.Mesh(fus.patch(0, 1, 0, 1, 160, 56), skin); fm.castShadow = true; body.add(fm);
+  // 태극기 with 대한민국 written small underneath, on both sides just behind the cockpit (below the window line)
+  { const tex = taegukgiTex(); for (const [a0, a1, side] of [[0.175, 0.292, 1], [0.708, 0.825, -1]]) { const t = tex.clone(); t.needsUpdate = true; if (side > 0) { t.repeat.x = -1; t.offset.x = 1; } else { t.repeat.y = -1; t.offset.y = 1; }
+    const dm = new THREE.Mesh(fus.patch(uz(21.2), uz(23.8), a0, a1, 12, 12), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.35, metalness: 0.05, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); body.add(dm); } }
   // painted belly sweep + cheat line (follows the garage paint colour)
   for (const [a0, a1] of [[0.83, 1.0], [0.0, 0.17]]) { const b = new THREE.Mesh(fus.patch(0.08, 0.9, a0, a1, 120, 10), paint); b.scale.setScalar(1.002); body.add(b); }
   for (const [a0, a1] of [[0.268, 0.278], [0.722, 0.732]]) { const b = new THREE.Mesh(fus.patch(0.14, 0.93, a0, a1, 110, 1), paint); b.scale.setScalar(1.003); body.add(b); }

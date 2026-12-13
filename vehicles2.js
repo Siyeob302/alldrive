@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { buildCockpit } from './cockpit.js?v=57';
+import { buildCockpit } from './cockpit.js?v=63';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp } from './util.js?v=57';
-import { shared, rod, curve1D, canvasScreen, deformCar, repairCar, snapshotHomes, flattenByMaterial, HOOK } from './cars.js?v=57';
+import { TEX, clamp, lerp } from './util.js?v=63';
+import { shared, rod, curve1D, canvasScreen, deformCar, repairCar, snapshotHomes, flattenByMaterial, HOOK } from './cars.js?v=63';
 
 // ------------------------------------------------------------------ specs
 export const EXTRA = [

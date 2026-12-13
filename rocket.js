@@ -3,10 +3,10 @@
 // physics with gimballed thrust, auto-stabilisation, landing / crash, and a chase camera that keeps the whole rocket in view.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, smooth, rng } from './util.js?v=57';
-import { Plane } from './physics.js?v=57';
-import { interStub } from './vehicles4.js?v=57';
-import { buildCockpit } from './cockpit.js?v=57';
+import { clamp, lerp, smooth, rng } from './util.js?v=63';
+import { Plane } from './physics.js?v=63';
+import { interStub } from './vehicles4.js?v=63';
+import { buildCockpit } from './cockpit.js?v=63';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const G0 = 9.81;
@@ -263,7 +263,7 @@ export class Rocket extends Plane {
   step(h, map, space, g, thrA) {
     const nose = this.nose(tv);
     if (this.landed) { // sitting on the pad / ground: lift off once thrust beats weight
-      this.vx = this.vy = this.vz = 0; this.alt = 0; if (thrA > g * 1.02 + 0.2 && !space) { this.landed = false; this.padStart = false; this.flight = 0; this.events.push({ t: 'liftoff' }); } else { this.settle(h); return; }
+      this.vx = this.vy = this.vz = 0; this.alt = 0; if (thrA > g * 1.02 + 0.2 && !space && !this.holdLaunch) { this.landed = false; this.padStart = false; this.flight = 0; this.events.push({ t: 'liftoff' }); } else { this.settle(h); return; }
     }
     if (space && this.auto && this.flyAuto(h, map)) return;
     // attitude
@@ -355,6 +355,11 @@ export function rocketFx(car, v, map, smoke, sparks, dt) {
     const col = map.dust || [0.88, 0.87, 0.84]; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = (big ? 18 : 9) + Math.random() * (big ? 30 : 14);
       smoke.spawn(gx + Math.cos(a) * 2, Math.max(gy, map.water ? (map.water(gx, gz) ?? gy) : gy) + 1 + Math.random() * 2, gz + Math.sin(a) * 2, Math.cos(a) * s, 1.5 + Math.random() * (vac ? 1 : 4), Math.sin(a) * s, big ? 9 : 4, big ? 7 : 3.5, vac ? 2.2 : 5 + Math.random() * 3, col[0], col[1], col[2], vac ? 0.4 : 0.55, vac ? 0.2 : 0.55, vac ? map.gravity * 0.3 : 0); }
     shake = (1 - alt / reach) * (big ? 0.5 : 0.3) * thr; }
+  if (!vac && alt < 30) { // launch clouds: thick white steam rolling out across the pad, from the first press of the gas (countdown) until the rocket is well up
+    const gy = map.height(nz.x, nz.z), k = 1 - alt / 30; const n = Math.min(8, Math.ceil(dt * (big ? 100 : 55) * thr * k));
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = (big ? 10 : 6) + Math.random() * (big ? 18 : 10);
+      smoke.spawn(nz.x + Math.cos(a) * 3, gy + 1.2 + Math.random() * 3, nz.z + Math.sin(a) * 3, Math.cos(a) * s, 0.8 + Math.random() * 3.2, Math.sin(a) * s, (big ? 11 : 7) + Math.random() * 4, big ? 10 : 6.5, 6 + Math.random() * 4, 0.95, 0.95, 0.94, 0.62, 0.75, -0.18); }
+    shake = Math.max(shake, 0.12 * thr * k); }
   if (!vac && alt < (map.exitAlt || 1500) * 0.95) { const n = Math.min(6, Math.ceil(dt * 30 * thr)); const thin = map.thin ? 0.5 : 1; const sv = Math.hypot(v.vx, v.vy, v.vz);
     for (let i = 0; i < n; i++) { const d = (big ? 30 : 12) + Math.random() * (big ? 25 : 10); smoke.spawn(nz.x + ex.x * d + (Math.random() - 0.5) * 2, nz.y + ex.y * d, nz.z + ex.z * d + (Math.random() - 0.5) * 2, v.vx * 0.15 + (Math.random() - 0.5) * 3, v.vy * 0.15, v.vz * 0.15 + (Math.random() - 0.5) * 3, (big ? 7 : 3) + sv * 0.01, big ? 5 : 2.4, 5 + Math.random() * 3, 0.95, 0.94, 0.92, 0.45 * thin, 0.25, 0); } }
   if (Math.random() < thr * 0.9) sparks.spawn(nz.x + (Math.random() - 0.5), nz.y - 1, nz.z + (Math.random() - 0.5), ex.x * 30 + (Math.random() - 0.5) * 8, ex.y * 30, ex.z * 30 + (Math.random() - 0.5) * 8, big ? 1.4 : 0.7, 0, 0.35, 1, 0.75, 0.4, 1, 0.5, 0);

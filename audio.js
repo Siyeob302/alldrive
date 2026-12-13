@@ -1,4 +1,4 @@
-import { clamp, lerp } from './util.js?v=57';
+import { clamp, lerp } from './util.js?v=63';
 
 // Engine sound: a periodic wave holding one full 4-stroke cycle (all cylinder firings, with the
 // engine's own irregularities) runs at rpm/120 Hz, then passes through fixed "exhaust" formants.
@@ -47,7 +47,7 @@ export class AudioFX {
     // realistic engine: AudioWorklet (falls back to the periodic-wave engine if it cannot load)
     this.wk = false;
     try {
-      if (c.audioWorklet) c.audioWorklet.addModule(new URL('./engine-worklet.js?v=57', import.meta.url).href).then(() => {
+      if (c.audioWorklet) c.audioWorklet.addModule(new URL('./engine-worklet.js?v=63', import.meta.url).href).then(() => {
         this.wk = true; const e = this.eng; if (e && e.osc && this.spec) this.setCar(this.spec, true);
       }).catch(() => { this.wk = false; });
     } catch (_) { this.wk = false; }
@@ -242,6 +242,9 @@ export class AudioFX {
     for (const [f0, f1, ty, gv] of [[220, 1320, 'sawtooth', 0.22], [330, 1980, 'square', 0.1]]) { const o = c.createOscillator(); o.type = ty; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 0.32);
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(4200, t + 0.3); const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gv, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       o.connect(lp).connect(g).connect(this.fx); o.start(t); o.stop(t + 0.55); } }
+  chime(dest) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; const out = dest || this.fx; /* cabin "ding-dong": two soft bell tones, high then low */
+    for (const [f, at] of [[880, 0], [698.5, 0.42]]) for (const [m, gv] of [[1, 0.2], [2.76, 0.05], [5.4, 0.02]]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f * m; const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(gv, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.0008, t + at + 1.6 / m);
+      o.connect(g).connect(out); o.start(t + at); o.stop(t + at + 1.7); } }
   boing() { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; const o = c.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(720, t + 0.22); o.frequency.exponentialRampToValueAtTime(520, t + 0.45);
     const v = c.createOscillator(); v.type = 'sine'; v.frequency.value = 13; const vg = c.createGain(); vg.gain.value = 40; v.connect(vg).connect(o.frequency);
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55); o.connect(g).connect(this.fx); o.start(t); v.start(t); o.stop(t + 0.6); v.stop(t + 0.6);
@@ -262,12 +265,44 @@ export class AudioFX {
 }
 
 // friends' engines: one small engine per remote car, placed in 3D so it fades with distance
+// recorded voices (js/voice.js), loaded the first time a rocket or the jumbo needs them, then decoded once
+AudioFX.prototype.voiceLoad = function () {
+  if (this._vp || !this.ctx) return this._vp || null; const c = this.ctx;
+  const dec = (b64) => { try { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return c.decodeAudioData(u.buffer).catch(() => null); } catch (_) { return Promise.resolve(null); } };
+  this._vp = import('./voice.js?v=63').then(({ VOICE }) => { const out = { count: VOICE.count.map(dec), ko: {}, en: {}, warn: dec(VOICE.warn) }; for (const L of ['ko', 'en']) for (const k in VOICE[L]) out[L][k] = dec(VOICE[L][k]); return out; }).catch(() => null);
+  return this._vp;
+};
+AudioFX.prototype.voicePlay = function (pick, delay = 0, gain = 1.3) { const p = this.voiceLoad(); if (!p) return;
+  p.then(v => { const bp = v && pick(v); if (bp) bp.then(buf => { if (!buf || !this.ctx) return; const c = this.ctx, s = c.createBufferSource(); s.buffer = buf; const g = c.createGain(); g.gain.value = gain; s.connect(g).connect(this.fx); s.start(c.currentTime + delay); this._vplayed = (this._vplayed || 0) + 1; }); }); };
+AudioFX.prototype.pilot = function (i) { this.voicePlay(v => v.count[i], 0, 1.5); }; // 0..3 = "Three", "Two", "One", "Go!"
+// the jumbo's cabin speakers: thin and bright like a PA horn, a short echo off the cabin walls, a slight edge, hiss and a click when the mic opens
+AudioFX.prototype.paChain = function () { const c = this.ctx;
+  if (!this._paIR) { const n = Math.floor(c.sampleRate * 0.5), b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < n; i++) { const t = i / n; lp += ((Math.random() * 2 - 1) - lp) * 0.3; const tap = (i % Math.floor(c.sampleRate * (0.021 + ch * 0.006)) === 0) ? 0.5 * (1 - t) : 0; d[i] = (lp + tap) * Math.pow(1 - t, 3) * (i < 60 ? i / 60 : 1); } let e = 0; for (let i = 0; i < n; i++) e += d[i] * d[i]; const k = 1 / Math.sqrt(e || 1); for (let i = 0; i < n; i++) d[i] *= k; } this._paIR = b; } // unit energy, used as is
+  if (!this._paCurve) { const k = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; k[i] = Math.tanh(x * 1.2) / Math.tanh(1.2); } this._paCurve = k; }
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260; hp.Q.value = 0.9; const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 2000; pk.gain.value = 3; pk.Q.value = 0.8;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4500; lp.Q.value = 1.1; const sh = c.createWaveShaper(); sh.curve = this._paCurve; sh.oversample = '2x';
+  const dry = c.createGain(); dry.gain.value = 0.88; const cv = c.createConvolver(); cv.normalize = false; cv.buffer = this._paIR; const wet = c.createGain(); wet.gain.value = 0.25; const out = c.createGain(); out.gain.value = 1.0;
+  hp.connect(pk).connect(lp).connect(sh); sh.connect(dry).connect(out); sh.connect(cv).connect(wet).connect(out); out.connect(this.fx); return { input: hp, out }; };
+AudioFX.prototype.paMic = function (at, dur) { const c = this.ctx, t0 = c.currentTime + at;
+  if (!this._paNoise) { const n = c.sampleRate, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this._paNoise = b; }
+  const s = c.createBufferSource(); s.buffer = this._paNoise; s.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7; const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.014, t0 + 0.04); g.gain.setValueAtTime(0.014, t0 + dur); g.gain.linearRampToValueAtTime(0.0001, t0 + dur + 0.06); s.connect(bp).connect(g).connect(this.fx); s.start(t0); s.stop(t0 + dur + 0.1);
+  for (const tt of [t0, t0 + dur + 0.04]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(170, tt); o.frequency.exponentialRampToValueAtTime(55, tt + 0.035); const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
+    const gg = c.createGain(); gg.gain.setValueAtTime(0.09, tt); gg.gain.exponentialRampToValueAtTime(0.0004, tt + 0.045); o.connect(f).connect(gg).connect(this.fx); o.start(tt); o.stop(tt + 0.06); } };
+AudioFX.prototype.cabinCall = function (key, extra = []) { if (!this.ctx) return; const ch = this.paChain(); this.chime(ch.input); const p = this.voiceLoad(); if (!p) return; const t0 = this.ctx.currentTime;
+  // ding-dong, then the Korean lines one after another, a short pause, then the same in English (e.g. "곧 이륙합니다 · 이 비행기는 제주로…" / "We are about to take off · This flight is bound for Jeju")
+  p.then(v => v ? Promise.all([...[key, ...extra].map(k => v.ko[k]), ...[key, ...extra].map(k => v.en[k])]) : []).then(bufs => { if (!this.ctx || !bufs.length) return; const c = this.ctx; const n = bufs.length / 2;
+    let at = Math.max(0.15, t0 + 1.3 - c.currentTime); const start = at;
+    bufs.forEach((buf, i) => { if (!buf) return; const s = c.createBufferSource(); s.buffer = buf; const g = c.createGain(); g.gain.value = 0.7; s.connect(g).connect(ch.input); s.start(c.currentTime + at); at += buf.duration + (i === n - 1 ? 0.7 : 0.25); this._vplayed = (this._vplayed || 0) + 1; });
+    this.paMic(start - 0.12, at - start); }); };
+AudioFX.prototype.alarmVoice = function () { this.voicePlay(v => v.warn, 0, 1.5); }; // "비상입니다! 비상입니다!"
 AudioFX.prototype.remoteVoice = function (spec) {
   if (!this.ctx || !spec || !spec.sound) return null; const c = this.ctx, cfg = spec.sound; if (cfg.type === 'bicycle') return null;
   const pan = c.createPanner(); pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 8; pan.rolloffFactor = 1.0; pan.maxDistance = 1000;
   const g = c.createGain(); g.gain.value = 0; g.connect(pan).connect(this.remBus); const v = { pan, g, cfg, spec, nodes: [], on: false };
   if (cfg.type === 'none') return null;
-  if (cfg.type === 'turbine' || cfg.type === 'drone') { const dr = cfg.type === 'drone'; const o1 = c.createOscillator(), o2 = c.createOscillator(); o1.type = dr ? 'sawtooth' : 'sine'; o2.type = dr ? 'sawtooth' : 'sawtooth'; const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = dr ? 1800 : 180; const a = c.createGain(), b = c.createGain(); a.gain.value = dr ? 0.05 : 0.1; b.gain.value = dr ? 0.04 : 0.14; o1.connect(a).connect(g); o2.connect(l).connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.tone = [o1, o2, cfg.type]; return v; }
+  if (cfg.type === 'turbine' || cfg.type === 'drone' || cfg.type === 'rocket') { const dr = cfg.type === 'drone'; /* a friend's rocket: the deep turbine roar (it has no cylinders to build a wave from) */ const o1 = c.createOscillator(), o2 = c.createOscillator(); o1.type = dr ? 'sawtooth' : 'sine'; o2.type = dr ? 'sawtooth' : 'sawtooth'; const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = dr ? 1800 : 180; const a = c.createGain(), b = c.createGain(); a.gain.value = dr ? 0.05 : 0.1; b.gain.value = dr ? 0.04 : 0.14; o1.connect(a).connect(g); o2.connect(l).connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.tone = [o1, o2, cfg.type]; return v; }
   if (cfg.type === 'ev') { const o1 = c.createOscillator(), o2 = c.createOscillator(); o2.type = 'triangle'; const a = c.createGain(), b = c.createGain(); a.gain.value = 0.16; b.gain.value = 0.05; o1.connect(a).connect(g); o2.connect(b).connect(g); o1.start(); o2.start(); v.nodes.push(o1, o2); v.ev = [o1, o2]; }
   else if (cfg.type === 'heli') { const re = new Float32Array(40), im = new Float32Array(40); for (let i = 1; i < 40; i++) re[i] = Math.exp(-i * 0.12); const o = c.createOscillator(); o.setPeriodicWave(c.createPeriodicWave(re, im)); const l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 220; const a = c.createGain(); a.gain.value = 0.7; o.connect(l).connect(a).connect(g); o.start(); v.nodes.push(o); v.heli = o; }
   else {

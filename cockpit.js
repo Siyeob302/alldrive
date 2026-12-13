@@ -134,6 +134,11 @@ export function buildCockpit(type, E, opt = {}) {
     for (const [x0, x1] of [[cx, cx], [cx + 0.62, cx + 0.74], [cx - 0.62, cx - 0.74], [cx + 1.25, cx + 1.4], [cx - 1.25, cx - 1.4]]) ab(V(x0, -0.07, 0.9), V(x1, 0.42, 0.72), 0.026, M.frame);
     ab(V(cx + 1.4, 0.42, 0.72), V(cx - 1.4, 0.42, 0.72), 0.03, M.frame);
     for (const s of [1, -1]) { const x = cx + s * 1.42; ab(V(x, 0.4, 0.7), V(x, 0.35, -0.6), 0.03, M.frame); ab(V(x, -0.1, 0.9), V(x, -0.15, -0.6), 0.03, M.frame); add(box(0.06, 0.8, 1.6, M.panel), cx + s * 1.46, -0.55, 0.15); }
+    // closed flight deck: floor, walls down to the floor and behind the side windows, ceiling and the door wall at the back (the outside skin only shows from outside)
+    add(box(3.0, 0.05, 2.6, M.dark), cx, -1.28, -0.3);
+    add(box(3.0, 0.75, 0.06, M.dark), cx, -0.9, 1.0); add(box(3.0, 0.3, 0.5, M.dark), cx, -1.15, 0.78); // knee wall under the panel and the foot well
+    for (const s of [1, -1]) { add(box(0.06, 0.4, 2.6, M.panel), cx + s * 1.46, -1.08, -0.3); add(box(0.06, 0.8, 0.9, M.panel), cx + s * 1.46, -0.55, -1.1); add(box(0.06, 0.95, 0.95, M.panel), cx + s * 1.46, 0.3, -1.08); }
+    add(box(3.0, 0.05, 1.9, M.panel), cx, 0.76, -0.62); const door = add(box(3.0, 2.1, 0.06, M.panel), cx, -0.25, -1.56); void door; add(box(0.8, 1.7, 0.02, M.trim), cx, -0.4, -1.52);
   } else if (type === 'ga') { // light plane: six-pack, radio stack, yoke, throttle knob
     const cx = -E.x; add(box(1.25, 0.36, 0.07, M.panel), cx, -0.3, 0.68).rotation.x = 0.12;
     add(box(1.28, 0.04, 0.16, M.dark), cx, -0.11, 0.6);

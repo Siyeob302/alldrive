@@ -1,4 +1,4 @@
-import { clamp, lerp } from './util.js?v=57';
+import { clamp, lerp } from './util.js?v=63';
 
 let G = 9.81, GT = 9.81, GV = 9.81; const RHO = 1.225;
 // GT: the gravity the tyres feel. On the Moon or Mars real grip would be a fraction of Earth's and cars would crawl; here they still bite
@@ -90,11 +90,27 @@ export class Vehicle {
     this.hb = inp.handbrake || (this.driftHelp && Math.abs(this.steer) > 0.7 && this.speed > 7) ? 1 : 0; // driftHelp: tutorial makes a hard turn kick the tail out
     const sr = inp.steer - this.steer; const srate = (this.spec.kind === 'bike' || this.spec.kind === 'bicycle') ? 2.6 : 3.8; this.steer += clamp(sr, -dt * srate, dt * srate); // cars answer a bit quicker, bikes calmer
     if (this.loop) { this.loopStep(dt, inp, map); return; }
+    if (this.flying) { this.flyStep(dt, inp, map, props); return; }
     const n = Math.max(1, Math.round(dt / (1 / 120))); const h = dt / n; const z0 = this.z, x0 = this.x;
     this._cand = map.colliders.query(this.x, this.z, Math.max(this.d.L, 4) + Math.hypot(this.vx, this.vz) * dt + 2, this._cand || []);
     for (let i = 0; i < n; i++) { const zs = this.z; this.step(h, map, props); if (map.loops && this.checkLoop(map, zs)) break; }
     // gearbox (per frame)
     this.gearbox(dt);
+  }
+  // 스카이 로드스터 in the air: it keeps a height over the ground, gas pushes it along, the wheel turns it; landing sets it down softly
+  flyStep(dt, inp, map, props) {
+    const f = this.flying, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); const thr = clamp(inp.throttle, 0, 1), brk = clamp(inp.brake, 0, 1);
+    let vF = this.vx * sy + this.vz * cy; vF += (thr * 15 - brk * 12) * dt; vF -= vF * 0.22 * dt; if (!thr && !brk) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 2 * dt); vF = clamp(vF, -8, 46);
+    this.yawRate += (-this.steer * 1.5 * clamp(0.45 + Math.abs(vF) / 18, 0.45, 1.25) - this.yawRate) * Math.min(1, dt * 3); this.yaw += this.yawRate * dt;
+    const g = map.height(this.x, this.z), bot = this.y - this.wr; const want = f.up ? g + 16 : g - 0.5;
+    this.vy += ((want - bot) * 1.4 - this.vy * 1.9) * dt; this.vy = clamp(this.vy, f.up ? -7 : -3.2, 7);
+    const ny = Math.sin(this.yaw), nyc = Math.cos(this.yaw); this.vx = ny * vF; this.vz = nyc * vF;
+    this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
+    this._cand = map.colliders.query(this.x, this.z, Math.max(this.d.L, 4) + Math.abs(vF) * dt + 2, this._cand || []); this.collide(map, props, dt);
+    this.pitch += (clamp(this.vy * 0.025 + (thr - brk) * 0.04, -0.2, 0.2) - this.pitch) * Math.min(1, dt * 3); this.roll += (clamp(this.yawRate * 0.25, -0.35, 0.35) - this.roll) * Math.min(1, dt * 3);
+    this.speed = Math.hypot(this.vx, this.vz); this.vLong = vF; this.vLat = 0; this.axLong = 0; this.ayLat = 0; this.skid = 0; this.airborne = true; this.onGround = false;
+    this.thr = thr; this.brk = brk; this.rpm = lerp(this.rpm || this.idle, this.idle + (this.redline - this.idle) * (0.35 + 0.55 * thr), clamp(dt * 3, 0, 1));
+    if (!f.up && this.y - this.wr <= g + 0.05) { this.y = g + this.wr; this.vy = 0; this.pitch = this.roll = 0; this.flying = null; this.airborne = false; this.onGround = true; this.events.push({ t: 'land', v: 2 }); }
   }
   checkLoop(map, zs) {
     for (const L of map.loops) {
@@ -127,7 +143,7 @@ export class Vehicle {
     }
     const s0 = lp.s, th = lp.th;
     const thr = this.thr, brk = this.brk; const sgn = Math.sign(s0) || 1;
-    let a = -GV * Math.sin(th) * R / Lp - (0.5 * RHO * this.CdA * s0 * Math.abs(s0)) / this.m - 0.12 * sgn;
+    let a = -GV * Math.sin(th) * R / Lp * (this.spec.loopGrip ? 0.15 : 1) - (0.5 * RHO * this.CdA * s0 * Math.abs(s0)) / this.m - 0.12 * sgn;
     if (thr > 0 && s0 > -0.5) a += Math.min((this.Ppeak || 60000) * 0.6 * thr / (this.m * Math.max(Math.abs(s0), 5)), GV * 0.55);
     if (brk > 0) a -= sgn * brk * GV * 0.9;
     lp.s = s0 + a * dt; lp.th = th + lp.s / Lp * dt;
@@ -139,7 +155,7 @@ export class Vehicle {
     this.axLong = a; this.ayLat = 0; this.skid = 0; this.airborne = false;
     const target = this.idle + (this.redline - this.idle) * (0.35 + 0.5 * thr); this.rpm = lerp(this.rpm, this.pedal ? clamp(this.speed * 3, 40, 130) : Math.min(target, this.redline), clamp(dt * 4, 0, 1));
     for (const w of this.wheels) { w.rot += lp.s / this.wr * dt; w.susp = 0; w.grounded = true; w.skid = 0; }
-    if (N < 0 && lp.th > Math.PI * 0.45 && lp.th < Math.PI * 1.55) { // not fast enough: drops off
+    if (N < 0 && !this.spec.loopGrip && lp.th > Math.PI * 0.45 && lp.th < Math.PI * 1.55) { // not fast enough: drops off
       const vy0 = lp.s * st, hh = Math.max(0.5, P.y - L.y0), tg = (vy0 + Math.sqrt(vy0 * vy0 + 2 * GV * hh)) / GV; let dp = ((Math.PI - lp.th) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); if (dp < 0.6) dp += Math.PI * 2;
       lp.fall = { x: P.x, y: P.y, z: P.z, vx: 0, vy: vy0, vz: lp.s * ct, pitch: lp.th, spin: dp / Math.max(0.4, tg) }; this.events.push({ t: 'loop', on: false });
       return;
@@ -191,7 +207,7 @@ export class Vehicle {
     let Teng = this.torqueAt(Math.max(this.rpm, 600), thr);
     if (this.ev && thr === 0) Teng = -this.Tmax * 0.14 * clamp(speed / 10, 0, 1); // regen
     const dmg = this.car.damage; Teng *= thr > 0 ? (1 - clamp(dmg.front * 0.35 + dmg.total * 0.2, 0, 0.6)) : 1;
-    if ((sp.governor && this.kmh > sp.governor) || (this.cap && this.kmh > this.cap)) thr = 0; // cap: tutorial speed limit
+    if ((sp.governor && this.kmh > sp.governor) || (this.cap && this.kmh > this.cap) || (this.stuckT > 0 && this.kmh > 32)) thr = 0; // cap: tutorial speed limit
     this.load = thr;
     let Fdrive = Teng * this.ratio() * 0.88 / this.wr * (this.gear < 0 ? -1 : 1);
     if (this.pedal) { Fdrive = thr * Math.min(this.pedal.P / Math.max(speed, 1), this.pedal.F); this.rpm = thr > 0 ? clamp(speed / (2 * Math.PI * this.wr) * 60 / 2.9, 40, 130) : 0; }
@@ -458,7 +474,7 @@ const qaxis = (ax, ay, az, ang) => { const s = Math.sin(ang / 2); return [ax * s
 export class Plane {
   constructor(spec, model) { this.spec = spec; this.car = model; this.m = spec.mass; this.events = []; this.wheels = [{ rot: 0, surf: null }, { rot: 0 }, { rot: 0 }, { rot: 0 }]; this.wr = 0; this.reset(0, 0, 0, 0); }
   reset(x, g, z, yaw) {
-    Object.assign(this, { x, y: g, z, vx: 0, vy: 0, vz: 0, q: qaxis(0, 1, 0, yaw), w: [0, 0, 0], throttle: 0, thr: 0, brk: 0, onGround: true, crashed: 0, prop: 0, alt: 0, speed: 0, kmh: 0, vLong: 0, vLat: 0, rpm: 0, gear: 1, skid: 0, boost: 0, scrape: 0, steer: 0, steerAngle: 0, axLong: 0, ayLat: 0, airborne: false, joyX: 0, joyY: 0, aoa: 0, stall: false, yawRate: 0, vs: 0, wreck: false, wreckSea: false, ceil: 0 });
+    Object.assign(this, { x, y: g, z, vx: 0, vy: 0, vz: 0, q: qaxis(0, 1, 0, yaw), w: [0, 0, 0], throttle: 0, thr: 0, brk: 0, onGround: true, crashed: 0, autoLand: null, prop: 0, alt: 0, speed: 0, kmh: 0, vLong: 0, vLat: 0, rpm: 0, gear: 1, skid: 0, boost: 0, scrape: 0, steer: 0, steerAngle: 0, axLong: 0, ayLat: 0, airborne: false, joyX: 0, joyY: 0, aoa: 0, stall: false, yawRate: 0, vs: 0, wreck: false, wreckSea: false, ceil: 0 });
     this.events = []; this.euler();
   }
   euler() { // yaw/pitch/roll for UI & camera
@@ -468,6 +484,7 @@ export class Plane {
   ground(map, x, z) { let g = map.height(x, z); for (const c of map.colliders.query(x, z, 1, this._q || (this._q = []))) { if (c.t !== 'b' || c.h === undefined) continue; const dx = x - c.x, dz = z - c.z; const u = dx * c.c + dz * c.s, v = -dx * c.s + dz * c.c; if (Math.abs(u) < c.hx && Math.abs(v) < c.hz) g = Math.max(g, c.h); } return g; }
   update(dt, inp, map) {
     this.events.length = 0; const n = Math.max(1, Math.round(dt / (1 / 120))); const h = dt / n;
+    if (this.autoLand && !this.wreck) { this.autoStep(dt, map); return; } // 착륙 모드: the autopilot flies the approach and the landing
     this.joyX = lerp(this.joyX, inp.joyX || 0, 1 - Math.exp(-dt * 7)); this.joyY = lerp(this.joyY, inp.joyY || 0, 1 - Math.exp(-dt * 7));
     if (inp.up) this.throttle = Math.min(1, this.throttle + dt * 0.7); if (inp.down) this.throttle = Math.max(0, this.throttle - dt * 0.9);
     this.thr = this.throttle; this.brk = inp.down && this.onGround && this.throttle < 0.05 ? 1 : 0;
@@ -479,6 +496,49 @@ export class Plane {
     this.prop += (0.25 + this.throttle * 0.75) * dt * 140 * (this.crashed > 0 ? 0 : 1);
     this.rpm = 900 + this.throttle * 1800 + Math.min(this.speed, 60) * 6; this.boost = this.throttle; this.euler();
     this.alt = this.y - this.ground(map, this.x, this.z); this.airborne = !this.onGround; this.ceil = clamp((this.alt - 1700) / 500, 0, 1.5);
+  }
+  // ---- 착륙 모드 (auto landing): pick the runway end that is easiest to reach, fly out to a point on its extended centre line,
+  // turn in, follow a 4° glide path down, flare, touch down on the centre line and brake to a stop. Without a runway it lands straight ahead.
+  startAutoLand(map) {
+    if (this.onGround || this.wreck) return false; const sp = this.spec; const vapp = clamp((sp.vmax || 95) * 0.36, 26, 78); const yaw = this.yaw, s0 = Math.max(Math.hypot(this.vx, this.vz), vapp);
+    let rw = null, best = 1e18;
+    for (const R of map.runways || []) for (const d of [1, -1]) { const tdz = (d > 0 ? R.z0 : R.z1) + d * 180; const fz = tdz - d * 1700; const dx = R.x - this.x, dz = fz - this.z; const dist = Math.hypot(dx, dz);
+      const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(0, d) - yaw), Math.cos(Math.atan2(0, d) - yaw))); const score = dist + turn * 600; if (score < best) { best = score; rw = { x: R.x, dir: d, td: tdz, end: d > 0 ? R.z1 : R.z0 }; } }
+    if (!rw) { const g = map.height(this.x, this.z); rw = { free: true, x: this.x + Math.sin(yaw) * 1000, z: this.z + Math.cos(yaw) * 1000, yaw, g }; } // no runway on this map: land straight ahead
+    this.autoLand = { rw, s: s0, h: yaw, vy: this.vy, ph: rw.free ? 'final' : 'toF', vapp, bank: 0 }; this.w = [0, 0, 0]; return true;
+  }
+  stopAutoLand() { if (!this.autoLand) return; const A = this.autoLand; this.autoLand = null; this.vx = Math.sin(A.h) * A.s; this.vz = Math.cos(A.h) * A.s; this.vy = A.vy; this.w = [0, 0, 0]; }
+  autoStep(dt, map) {
+    const A = this.autoLand, R = A.rw; const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); let tx, tz, gy, wantAlt, wantS = A.vapp * 1.1;
+    let hd = null;
+    if (R.free) { gy = map.height(this.x, this.z); hd = R.yaw; wantAlt = this.y - 8; wantS = A.ph === 'roll' ? 0 : A.vapp; }
+    else {
+      const along = (this.z - R.td) * R.dir, cross = this.x - R.x; gy = map.height(R.x, R.td); const rwH = R.dir > 0 ? 0 : Math.PI, herr = Math.abs(wrap(A.h - rwH)), lat = cross * R.dir;
+      if (A.ph === 'toF') { tx = R.x; tz = R.td - R.dir * 3000; wantAlt = gy + clamp(this.y - gy, 150, 300); if (Math.hypot(this.x - tx, this.z - tz) < 300 || (along < -1200 && Math.abs(cross) < 150 && herr < 0.5)) A.ph = 'final'; }
+      if (A.ph === 'final') { // follow the centre line; only go down the glide path once lined up, otherwise hold height or go round again
+        hd = rwH - clamp(lat * 0.0025, -0.8, 0.8); const aligned = Math.abs(cross) < 25 && herr < 0.2; const glide = gy + Math.max(0, -along) * 0.07;
+        wantAlt = aligned ? glide : Math.max(glide, gy + 120); wantS = along < -800 ? A.vapp * 1.1 : A.vapp;
+        if (!aligned && this.y - gy > 15 && along > -500) A.ph = 'toF'; if (along > 1500 && this.y - gy > 15) A.ph = 'toF'; }
+      if (A.ph === 'roll') { hd = rwH - clamp(lat * 0.01, -0.15, 0.15); wantAlt = gy; wantS = 0; }
+    }
+    // heading toward the target point; bank no steeper than about 35°
+    if (hd === null) hd = Math.atan2(tx - this.x, tz - this.z); const err = wrap(hd - A.h); const maxRate = A.ph === 'roll' ? 0.25 : 9.81 * Math.tan(0.78) / Math.max(A.s, 20);
+    const rate = clamp(err * 0.8, -maxRate, maxRate); A.h = wrap(A.h + rate * dt); A.bank += (clamp(Math.atan(rate * A.s / 9.81), -0.78, 0.78) - A.bank) * Math.min(1, dt * 2);
+    // speed and height
+    const onG = A.ph === 'roll'; if (onG) wantS = 0; const acc = onG ? -3.6 : 2.0;
+    A.s += clamp(wantS - A.s, onG ? acc * dt : -1.6 * dt, onG ? 0 : 1.2 * dt); A.s = Math.max(0, A.s);
+    const ground = map.height(this.x, this.z); const hAbove = this.y - ground;
+    if (!onG) { let vyW = clamp((wantAlt - this.y) * 0.5, -12, 6); if (hAbove < 8) vyW = Math.max(vyW, -1.4 - hAbove * 0.25); A.vy += (vyW - A.vy) * Math.min(1, dt * 1.8); }
+    else A.vy = 0;
+    this.x += Math.sin(A.h) * A.s * dt; this.z += Math.cos(A.h) * A.s * dt; this.y += A.vy * dt;
+    if (this.y < ground) { this.y = ground; A.vy = 0; if (!onG) { A.ph = 'roll'; this.events.push({ t: 'land', v: 2 }); } }
+    // attitude: nose along the flight path, a little nose-up in the flare, banked in turns
+    const pitchUp = onG ? 0 : Math.atan2(A.vy, Math.max(A.s, 1)) + (hAbove < 14 ? 0.06 : 0.02); this.q = qmul(qmul(qaxis(0, 1, 0, A.h), qaxis(1, 0, 0, -pitchUp)), qaxis(0, 0, 1, A.bank));
+    this.vx = Math.sin(A.h) * A.s; this.vz = Math.cos(A.h) * A.s; this.vy = A.vy; this.speed = Math.hypot(this.vx, this.vy, this.vz); this.kmh = this.speed * 3.6; this.vLong = A.s; this.vLat = 0;
+    this.onGround = onG; this.airborne = !onG; this.throttle = onG ? 0 : clamp(0.35 + (wantS - A.s) * 0.08, 0.15, 0.8); this.thr = this.throttle; this.brk = onG ? 1 : 0;
+    this.prop += (0.25 + this.throttle * 0.75) * dt * 140; this.rpm = 900 + this.throttle * 1800 + Math.min(this.speed, 60) * 6; this.boost = this.throttle; this.euler();
+    this.alt = this.y - this.ground(map, this.x, this.z); this.ceil = 0; for (const w of this.wheels) w.rot = (w.rot || 0) + (onG ? A.s / 0.6 * dt : 0);
+    if (onG && A.s < 0.5) { this.autoLand = null; this.vx = this.vy = this.vz = 0; this.speed = this.kmh = this.vLong = 0; this.throttle = this.thr = 0; this.onGround = true; this.events.push({ t: 'autoland' }); }
   }
   step(h, map) {
     const sp = this.spec, m = this.m, S = sp.wing || 16.2; const v = [this.vx, this.vy, this.vz]; const V = Math.hypot(v[0], v[1], v[2]);

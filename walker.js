@@ -2,10 +2,10 @@
 // The body is the game's street-style character (smooth limbs, real proportions) driven by a procedural gait:
 // feet plant and swing, the hips rise and fall with the stride, arms swing opposite the legs, the body leans into a run.
 import * as THREE from 'three';
-import { clamp, lerp } from './util.js?v=57';
-import { Heli } from './physics.js?v=57';
-import { buildRider } from './vehicles2.js?v=57';
-import { interStub } from './vehicles4.js?v=57';
+import { clamp, lerp } from './util.js?v=63';
+import { Heli } from './physics.js?v=63';
+import { buildRider } from './vehicles2.js?v=63';
+import { interStub } from './vehicles4.js?v=63';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const base = { kind: 'walk', walk: true, hp: 0, torque: 0, z100: '—', gears: [1], final: 1, redline: 100, idle: 0, grip: 1, cgz: 0, hcg: 1, curve: 'na', collK: 1, wheelR: 0.3, metal: 0, style: { hlY: 1, tlY: 1 }, inter: { accent: 0x40c8ff },

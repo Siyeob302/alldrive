@@ -2,10 +2,10 @@
 // and two landable worlds: the cratered Moon and the dusty red Mars. Rockets fly between them (see rocket.js and main.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TEX, clamp, lerp, smooth, rng, Perlin, pix, tex, tnoise, normalFromHeight } from './util.js?v=57';
-import { Colliders } from './physics.js?v=57';
-import { SURF, parked } from './maps.js?v=57';
-import { buildRocket, ROCKETS } from './rocket.js?v=57';
+import { TEX, clamp, lerp, smooth, rng, Perlin, pix, tex, tnoise, normalFromHeight } from './util.js?v=63';
+import { Colliders } from './physics.js?v=63';
+import { SURF, parked } from './maps.js?v=63';
+import { buildRocket, ROCKETS } from './rocket.js?v=63';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -163,7 +163,7 @@ export function buildSpaceport(Q = {}) {
   const crawlMesh = new THREE.Mesh(mergeGeometries([ribbon(off(cw, 13), 12, 0.05, 20, terrH), ribbon(off(cw, -13), 12, 0.05, 20, terrH)]), gmat); crawlMesh.receiveShadow = true; G.add(crawlMesh);
   const RWX = -2500, RW0 = -2200, RW1 = 2200; const rwy = new THREE.Mesh(ribbon([V(RWX, 0, RW0), V(RWX, 0, RW1)], 60, 0.07, 128, terrH), std({ map: runwayTex(), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); rwy.receiveShadow = true; G.add(rwy);
   const taxi = new THREE.Mesh(ribbon(new THREE.CatmullRomCurve3([[RWX, 1900], [-2300, 1950], [-2000, 1500], [-2000, 450]].map(([x, z]) => V(x, 0, z))).getSpacedPoints(60), 22, 0.06, rt.len, terrH), rmat); G.add(taxi);
-  map.planeSpawn = { x: RWX, z: RW0 + 80, yaw: 0 }; map.heliSpawn = { x: -760, z: -470, yaw: Math.PI / 2 }; map.spawn = { x: loop[20].x, z: loop[20].z, yaw: Math.atan2(loop[22].x - loop[20].x, loop[22].z - loop[20].z) }; map.waterSpawn = { x: 3600, z: 0, yaw: Math.PI / 2 };
+  map.runways = [{ x: RWX, z0: RW0, z1: RW1 }]; map.planeSpawn = { x: RWX, z: RW0 + 80, yaw: 0 }; map.heliSpawn = { x: -760, z: -470, yaw: Math.PI / 2 }; map.spawn = { x: loop[20].x, z: loop[20].z, yaw: Math.atan2(loop[22].x - loop[20].x, loop[22].z - loop[20].z) }; map.waterSpawn = { x: 3600, z: 0, yaw: Math.PI / 2 };
   // lamp posts along the roads
   for (const pts of [loop, entry]) for (let i = 0; i < pts.length; i += 9) { const p = pts[i], q = pts[Math.min(pts.length - 1, i + 1)]; const tx = q.x - p.x, tz = q.z - p.z, L = Math.hypot(tx, tz) || 1; const x = p.x - tz / L * 9, z = p.z + tx / L * 9; const y = terrH(x, z);
     B.cyl(M.steel, 0.12, 0.09, 9, x, y, z, 6); B.box(M.lamp, 1.4, 0.2, 0.5, x + tz / L * 0.7, y + 9, z - tx / L * 0.7); map.colliders.add({ t: 'c', x, z, r: 0.25, kind: 'pole', h: 9 }); }

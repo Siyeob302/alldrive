@@ -306,20 +306,24 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #rList li.me{color:#ffb3a3}
 .ic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-0.2em;flex:none}#rList li .ic{width:14px;height:14px}#rList li.it .ic{color:#7fb6ff}
 #rList li.fin::after{content:'';width:12px;height:12px;margin-left:4px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 1v10' stroke='%23ddd' stroke-width='1.2'/%3E%3Cpath d='M2 1h9v6H2z' fill='%23fff'/%3E%3Cpath d='M2 1h3v2H2zM8 1h3v2H8zM5 3h3v2H5zM2 5h3v2H2zM8 5h3v2H8z' fill='%23111'/%3E%3C/svg%3E") center/contain no-repeat}
+#destChip{position:absolute;left:50%;transform:translateX(-50%);top:calc(52px + var(--safeT));display:flex;align-items:center;gap:6px;padding:5px 13px 5px 10px;border-radius:999px;font-weight:800;font-size:14px;color:#fff;pointer-events:none;white-space:nowrap}#destChip svg{width:17px;height:17px;fill:#ffd24a}
 #rMap{position:absolute;right:calc(12px + var(--safeR));top:calc(62px + var(--safeT));width:clamp(96px,14vw,140px);height:auto;aspect-ratio:1;border-radius:16px;pointer-events:none}
 #cdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 #cdown b{font-family:'Black Han Sans';font-weight:400;font-size:clamp(90px,22vw,200px);color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 30px rgba(255,90,60,.6);animation:cd .9s ease-out both}
 #cdown b.go{color:#3ddc84;text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 40px rgba(61,220,132,.7)}
 #cdown b.caught{color:#ff5a4a;font-size:clamp(70px,17vw,170px);text-shadow:0 8px 40px rgba(0,0,0,.6),0 0 40px rgba(255,60,40,.7)}
 #rList li.out{opacity:.5;text-decoration:line-through}
-#specBar{pointer-events:auto;position:absolute;left:50%;bottom:calc(14px + var(--safeB));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-radius:18px;z-index:5}
-#specBar .sp-who{display:flex;flex-direction:column;line-height:1.15;min-width:92px}
-#specBar .sp-who small{font-size:12px;color:var(--mute);font-weight:700}
-#specBar .sp-who b{font-size:16px;color:#fff;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#specBar button{min-height:44px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;font:inherit;font-weight:800;font-size:15px;white-space:nowrap}
+#specBar,#rideBar{pointer-events:auto;position:absolute;left:50%;bottom:calc(14px + var(--safeB));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-radius:18px;z-index:5}
+#specBar .sp-who,#rideBar .sp-who{display:flex;flex-direction:column;line-height:1.15;min-width:92px}
+#specBar .sp-who small,#rideBar .sp-who small{font-size:12px;color:var(--mute);font-weight:700}
+#specBar .sp-who b,#rideBar .sp-who b{font-size:16px;color:#fff;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#specBar button,#rideBar button{min-height:44px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;font:inherit;font-weight:800;font-size:15px;white-space:nowrap}
 #specBar button.on{background:#3ddc84;color:#06140c;border-color:transparent}
-#specBar button:disabled{opacity:.35}
+#specBar button:disabled,#rideBar button:disabled{opacity:.35}
 .specmode #steerZone,.specmode #btnSteer,.specmode #pedals,.specmode #hReset,.specmode #speedo,.specmode #lap,.specmode #camSeg{display:none!important}
+.ridemode #btnSteer,.ridemode #pedals,.ridemode #hReset,.ridemode #speedo,.ridemode #lap,.ridemode #camSeg,.ridemode #minis,.ridemode #wheelUI{display:none!important}
+#rideBtn{pointer-events:auto;position:absolute;left:50%;bottom:calc(96px + var(--safeB));transform:translateX(-50%);display:flex;align-items:center;gap:8px;min-height:48px;padding:0 18px 0 14px;border-radius:24px;border:1px solid rgba(255,210,74,.6);color:#fff;font:inherit;font-weight:800;font-size:16px;white-space:nowrap;z-index:5}
+#rideBtn svg{width:24px;height:24px}
 #roulette{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,8,14,.55);pointer-events:none}
 #roulette .rl-card{padding:18px 20px;border-radius:22px;width:min(560px,88vw);text-align:center}
 #rlTitle{margin:0 0 12px;font-family:'Black Han Sans';font-weight:400;font-size:30px;color:#fff}
@@ -489,8 +493,11 @@ button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
   <div id="netChip" class="glass num hidden"></div>
   <div id="raceHud" class="hidden"><div class="rpos glass"><b id="rPos">1</b><span class="num" id="rOf">/2</span><div><i id="rLap">랩 1/3</i><i class="num" id="rTime">0:00.0</i></div></div><ol id="rList" class="glass"></ol></div>
   <canvas id="rMap" class="glass hidden" width="240" height="240"></canvas>
+  <div id="destChip" class="glass hidden"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg><span id="destTxt"></span></div>
   <div id="rWait" class="glass hidden"></div>
   <div id="cdown" class="hidden"><b></b></div>
+  <button id="rideBtn" class="glass hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="5" r="2.4" fill="currentColor"/><path d="M6.4 21v-6.2L5 10.6c-.3-1.2.6-2.3 1.8-2.3h3.6l3.2 3.6 3-.8.6 2.2-4.3 1.2-2.2-2.3V21z" fill="currentColor"/><path d="M15 4h6v7h-6z" fill="none" stroke="#ffd24a" stroke-width="1.8"/></svg><span id="rideTxt">타기</span></button>
+  <div id="rideBar" class="glass hidden"><div class="sp-who"><small>탑승 중</small><b id="rideWho">-</b></div><button id="rideOff">내리기</button></div>
   <div id="specBar" class="glass hidden"><div class="sp-who"><small id="specRole">관전</small><b id="specWho">-</b></div><button id="specCop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 3.4h3.4v2.6H8.6z" fill="#2f7bff"/><path d="M12 3.4h3.4v2.6H12z" fill="#ff3b30"/><path d="M3.6 13.6 5.8 8h12.4l2.2 5.6V19h-3v-2H6.6v2h-3z" fill="currentColor"/><circle cx="7.4" cy="14" r="1.4" fill="#ffd23f"/><circle cx="16.6" cy="14" r="1.4" fill="#ffd23f"/></svg> 경찰</button><button id="specThief"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14.4" cy="4.4" r="2.3" fill="currentColor"/><path d="M12.6 8.2 9.6 12.6l3.6 2.2-1.2 6.2M12.6 8.2l3 3.6 3.6-.6M9.6 12.6l-4.2 1.4M13.2 14.8l3.6 3" stroke="currentColor" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> 도둑</button><button id="specCam">1인칭으로</button></div>
   <div id="tags"></div>
 </section>
@@ -601,7 +608,6 @@ button{min-width:0}
   <div class="row"><label>그래픽 품질<small>그림자 · 빛 번짐 · 반사 · 나무 밀도</small></label><div class="seg" data-key="quality"><button data-v="low">낮음</button><button data-v="medium">중간</button><button data-v="high">높음</button><button data-v="ultra">울트라</button></div></div>
   <div class="row"><label>해상도<small>낮추면 더 부드럽게 달려요</small></label><div class="seg" data-key="res"><button data-v="0.5">50%</button><button data-v="0.75">75%</button><button data-v="1">100%</button><button data-v="1.25">125%</button></div></div>
   <div class="row"><label>조향 방식</label><div class="seg" data-key="steerMode"><button data-v="wheel">핸들</button><button data-v="buttons">버튼</button></div></div>
-  <div class="row"><label>비행기 위/아래<small>당기면 위: 진짜 비행기처럼 아래로 당기면 올라가요</small></label><div class="seg" data-key="flyPitch"><button data-v="pull">당기면 위</button><button data-v="push">밀면 위</button></div></div>
   <div class="row"><label>주행 보조<small>트랙션·자세 제어 (끄면 드리프트 가능)</small></label><div class="seg" data-key="assist"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
   <div class="row"><label>소리</label><input type="range" id="vol" min="0" max="100" value="80" aria-label="소리 크기"></div>
   <div class="row"><label>FPS 표시</label><div class="seg" data-key="fps"><button data-v="on">켜기</button><button data-v="off">끄기</button></div></div>
@@ -628,7 +634,7 @@ button{min-width:0}
     const files = ['main.js', 'cars.js', 'maps.js', 'physics.js', 'audio.js', 'util.js', 'vehicles2.js', 'vehicles3.js', 'vehicles4.js', 'vehicles5.js', 'weird.js', 'net.js', 'tutorial.js', 'fx.js', 'cockpit.js', 'rocket.js', 'spacemaps.js', 'walker.js', 'weapons.js', 'engine-worklet.js'];
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { }
     try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { }
-    await Promise.all([location.href, ...files.map(f => new URL(f + '?v=57', base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
+    await Promise.all([location.href, ...files.map(f => new URL(f + '?v=63', base).href)].map(u => fetch(u, { cache: 'reload' }).catch(() => { })));
     location.reload();
   };
   const help = () => { const p = document.querySelector('#boot p'); if (!p) return; p.innerHTML = '불러오지 못했어요. 인터넷 연결을 확인하고 <button id="bootFix" style="margin-left:4px;padding:6px 12px;border-radius:10px;border:0;background:#ff3b2f;color:#fff;font-weight:700">다시 불러오기</button>'; document.getElementById('bootFix').onclick = () => { p.textContent = '다시 불러오는 중…'; fix(); }; };
@@ -636,7 +642,7 @@ button{min-width:0}
   setTimeout(() => { if (booted()) sessionStorage.removeItem('rd-heal'); else help(); }, 30000);
 })();
 </script>
-<script type="module" src="./main.js?v=57"></script>
+<script type="module" src="./main.js?v=63"></script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));</script>
 <div id="roulette" class="hidden"><div class="rl-card glass"><h3 id="rlTitle">경찰 뽑는 중…</h3><div class="rl-chips" id="rlChips"></div><p id="rlRes"></p></div></div>
 <div id="flash"></div><div id="fade"></div><div id="spaceMarks"></div><div id="unlockNote" role="status" aria-live="polite"></div><div id="redFlash"></div><div id="altWarn" class="hidden"><b>비상! 비상!</b> 너무 높아요 · 내려가세요</div>

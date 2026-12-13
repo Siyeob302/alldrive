@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { TEX, clamp, lerp } from './util.js?v=57';
-import { shared, rod, canvasScreen, flattenByMaterial } from './cars.js?v=57';
-import { buildRider, H } from './vehicles2.js?v=57';
-import { buildCockpit } from './cockpit.js?v=57';
+import { TEX, clamp, lerp } from './util.js?v=63';
+import { shared, rod, canvasScreen, flattenByMaterial } from './cars.js?v=63';
+import { buildRider, H } from './vehicles2.js?v=63';
+import { buildCockpit } from './cockpit.js?v=63';
 const { loft, box, slab, tube, V, emissive, tireGeo, spokedRim, discGeo, finish } = H;
 
 // ------------------------------------------------------------------ specs
